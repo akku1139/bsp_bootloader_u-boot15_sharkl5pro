@@ -10,6 +10,7 @@
 #include <asm/armv8/mmu.h>
 
 DECLARE_GLOBAL_DATA_PTR;
+extern phys_size_t real_ram_size;
 
 #ifndef CONFIG_SYS_DCACHE_OFF
 void set_pgtable_section(u64 *page_table, u64 index, u64 section,
@@ -18,7 +19,19 @@ void set_pgtable_section(u64 *page_table, u64 index, u64 section,
 	u64 value;
 
 	value = section | PMD_TYPE_SECT | PMD_SECT_AF;
+	if (MT_DEVICE_NGNRNE == memory_type)
+		value |= PMD_SECT_PXN | PMD_SECT_UXN;
 	value |= PMD_ATTRINDX(memory_type);
+	page_table[index] = value;
+}
+
+static void set_whole_ddr_pgtable_section(u64 *page_table, u64 index, u64 section)
+{
+	u64 value;
+
+	value = section | PMD_TYPE_SECT | PMD_SECT_AF;
+	value |= PMD_SECT_PXN | PMD_SECT_UXN;
+	value |= PMD_ATTRINDX(MT_NORMAL);
 	page_table[index] = value;
 }
 
@@ -26,24 +39,50 @@ void set_pgtable_section(u64 *page_table, u64 index, u64 section,
 static void mmu_setup(void)
 {
 	int i, j, el;
+	ulong uboot_start = CONFIG_SYS_TEXT_BASE;
+	ulong uboot_end = CONFIG_SYS_SDRAM_BASE + get_effective_memsize();
+	ulong ddr_start = CONFIG_SYS_SDRAM_BASE;
+	ulong ddr_end = CONFIG_SYS_SDRAM_BASE + real_ram_size;
 	bd_t *bd = gd->bd;
 	u64 *page_table = (u64 *)gd->arch.tlb_addr;
+	u64 *page_table_sec = (u64 *) (gd->arch.tlb_addr + 0x1000);
 
 	/* Setup an identity-mapping for all spaces */
 	for (i = 0; i < (PGTABLE_SIZE >> 3); i++) {
-		set_pgtable_section(page_table, i, i << SECTION_SHIFT,
+		set_pgtable_section(page_table, i, (u64)i << SECTION_SHIFT,
 				    MT_DEVICE_NGNRNE);
 	}
 
 	/* Setup an identity-mapping for all RAM space */
-	for (i = 0; i < CONFIG_NR_DRAM_BANKS; i++) {
-		ulong start = bd->bi_dram[i].start;
-		ulong end = bd->bi_dram[i].start + bd->bi_dram[i].size;
-		for (j = start >> SECTION_SHIFT;
-		     j < end >> SECTION_SHIFT; j++) {
-			set_pgtable_section(page_table, j, j << SECTION_SHIFT,
-					    MT_NORMAL);
-		}
+	if (ddr_end % (1 << SECTION_SHIFT))
+	{
+		ddr_end = ddr_end +(1 << SECTION_SHIFT);
+	}
+
+	for (j = ddr_start >> SECTION_SHIFT;
+			j < ddr_end >> SECTION_SHIFT; j++) {
+		if (j == ddr_start >> SECTION_SHIFT)
+			set_whole_ddr_pgtable_section(page_table, j, (u64)(page_table_sec) | 0x2);
+		else
+			set_whole_ddr_pgtable_section(page_table, j, (u64)j << SECTION_SHIFT);
+	}
+
+	/* 2nd page setup */
+	for (j = 0; j < 0x40000000 >> SECTION_SHIFT_2M; j++) {
+		set_whole_ddr_pgtable_section(page_table_sec, j,
+			((((u64)j) << SECTION_SHIFT_2M) + ddr_start));
+	}
+
+	/* Setup an identity-mapping for UBOOT space */
+	if (uboot_end % (1 << SECTION_SHIFT_2M))
+	{
+		uboot_end = uboot_end + (1 << SECTION_SHIFT_2M);
+	}
+
+	for (j = (uboot_start - ddr_start) >> SECTION_SHIFT_2M;
+			j < (uboot_end - ddr_start) >> SECTION_SHIFT_2M; j++) {
+		set_pgtable_section(page_table_sec, j,
+			((((u64)j) << SECTION_SHIFT_2M) + ddr_start), MT_NORMAL);
 	}
 
 	/* load TTBR0 */
@@ -84,10 +123,10 @@ inline void flush_dcache_all(void)
 
 	__asm_flush_dcache_all();
 	ret = __asm_flush_l3_cache();
-	if (ret)
-		debug("flushing dcache returns 0x%x\n", ret);
-	else
-		debug("flushing dcache successfully.\n");
+	//if (ret)
+	//	debug("flushing dcache returns 0x%x\n", ret);
+	//else
+	//	debug("flushing dcache successfully.\n");
 }
 
 /*
@@ -95,7 +134,7 @@ inline void flush_dcache_all(void)
  */
 void invalidate_dcache_range(unsigned long start, unsigned long stop)
 {
-	__asm_flush_dcache_range(start, stop);
+	__asm_invalidate_dcache_range(start, stop);
 }
 
 /*

@@ -5,7 +5,7 @@
  *
  * SPDX-License-Identifier:	GPL-2.0+
  */
-
+#include <rtc.h>
 #include <common.h>
 #include <command.h>
 #include <config.h>
@@ -17,6 +17,8 @@
 #include <linux/math64.h>
 #include "fat.c"
 
+extern struct rtc_time get_time_by_sec(void);
+
 static void uppercase(char *str, int len)
 {
 	int i;
@@ -27,9 +29,9 @@ static void uppercase(char *str, int len)
 	}
 }
 
-static int total_sector;
-static int disk_write(__u32 block, __u32 nr_blocks, void *buf)
+int disk_write(__u32 block, __u32 nr_blocks, void *buf)
 {
+	int ret = 0;
 	if (!cur_dev || !cur_dev->block_write)
 		return -1;
 
@@ -39,8 +41,15 @@ static int disk_write(__u32 block, __u32 nr_blocks, void *buf)
 		return -1;
 	}
 
-	return cur_dev->block_write(cur_dev->dev,
+	ret = cur_dev->block_write(cur_dev->dev,
 			cur_part_info.start + block, nr_blocks,	buf);
+
+	if (ret == 0) {
+		debugf("mmc_bwrite Error!!!\n");
+		ret = -1;
+	}
+
+	return ret;
 }
 
 /*
@@ -51,6 +60,8 @@ static void set_name(dir_entry *dirent, const char *filename)
 	char s_name[VFAT_MAXLEN_BYTES];
 	char *period;
 	int period_location, len, i, ext_num;
+	struct rtc_time tm;
+	__u16  mod_time;
 
 	if (filename == NULL)
 		return;
@@ -58,6 +69,15 @@ static void set_name(dir_entry *dirent, const char *filename)
 	len = strlen(filename);
 	if (len == 0)
 		return;
+
+	tm = get_time_by_sec();
+	mod_time = ((tm.tm_year - 1980) << 9) | (tm.tm_mon << 5) | tm.tm_mday;
+	dirent->cdate  = cpu_to_le16(mod_time);
+	dirent->adate = cpu_to_le16(mod_time);
+	mod_time = (tm.tm_hour << 11) | (tm.tm_min << 5) |  (tm.tm_sec / 2);
+	dirent->ctime = cpu_to_le16(mod_time);
+	dirent->date = dirent->cdate;
+	dirent->time = dirent->ctime;
 
 	strcpy(s_name, filename);
 	uppercase(s_name, len);
@@ -112,16 +132,16 @@ static int flush_fat_buffer(fsdata *mydata)
 		getsize = fatlength;
 
 	/* Write FAT buf */
-	if (disk_write(startblock, getsize, bufptr) < 0) {
-		debug("error: writing FAT blocks\n");
+	if ((startblock >= mydata->rootdir_sect) || (disk_write(startblock, getsize, bufptr) < 0)) {
+		debug("error: writing FAT blocks,  startblock: %d, rootdie_sect: %d\n", startblock, mydata->rootdir_sect);
 		return -1;
 	}
 
 	if (num_of_fats == 2) {
 		/* Update corresponding second FAT blocks */
 		startblock += mydata->fatlength;
-		if (disk_write(startblock, getsize, bufptr) < 0) {
-			debug("error: writing second FAT blocks\n");
+		if ((startblock >= mydata->rootdir_sect) || (disk_write(startblock, getsize, bufptr) < 0)) {
+			debug("error: writing second FAT blocks,  startblock: %d, rootdie_sect: %d\n", startblock, mydata->rootdir_sect);
 			return -1;
 		}
 	}
@@ -165,8 +185,8 @@ static __u32 get_fatent_value(fsdata *mydata, __u32 entry)
 		return ret;
 	}
 
-	debug("FAT%d: entry: 0x%04x = %d, offset: 0x%04x = %d\n",
-	       mydata->fatsize, entry, entry, offset, offset);
+	//debug("FAT%d: entry: 0x%04x = %d, offset: 0x%04x = %d\n",
+	 //      mydata->fatsize, entry, entry, offset, offset);
 
 	/* Read a new block of FAT entries into the cache. */
 	if (bufnum != mydata->fatbufnum) {
@@ -233,8 +253,8 @@ static __u32 get_fatent_value(fsdata *mydata, __u32 entry)
 		}
 		break;
 	}
-	debug("FAT%d: ret: %08x, entry: %08x, offset: %04x\n",
-	       mydata->fatsize, ret, entry, offset);
+	//debug("FAT%d: ret: %08x, entry: %08x, offset: %04x\n",
+	 //      mydata->fatsize, ret, entry, offset);
 
 	return ret;
 }
@@ -534,8 +554,8 @@ static __u32 determine_fatent(fsdata *mydata, __u32 entry)
 		}
 		next_entry++;
 	}
-	debug("FAT%d: entry: %08x, entry_value: %04x\n",
-	       mydata->fatsize, entry, next_entry);
+	//debug("FAT%d: entry: %08x, entry_value: %04x\n",
+	//       mydata->fatsize, entry, next_entry);
 
 	return next_entry;
 }
@@ -696,7 +716,7 @@ set_contents(fsdata *mydata, dir_entry *dentptr, __u8 *buffer,
 			if (CHECK_CLUST(newclust, mydata->fatsize)) {
 				debug("curclust: 0x%x\n", newclust);
 				debug("Invalid FAT entry\n");
-				return 0;
+				return -1;
 			}
 			endclust = newclust;
 			actsize += bytesperclust;
@@ -704,7 +724,7 @@ set_contents(fsdata *mydata, dir_entry *dentptr, __u8 *buffer,
 		/* actsize >= file size */
 		actsize -= bytesperclust;
 		/* set remaining clusters */
-		if (set_cluster(mydata, curclust, buffer, (int)actsize) != 0) {
+		if (set_cluster(mydata, curclust, buffer, (unsigned long)actsize) != 0) {
 			debug("error: writing cluster\n");
 			return -1;
 		}
@@ -741,7 +761,7 @@ getit:
 		if (CHECK_CLUST(curclust, mydata->fatsize)) {
 			debug("curclust: 0x%x\n", curclust);
 			debug("Invalid FAT entry\n");
-			return 0;
+			return -1;
 		}
 		actsize = bytesperclust;
 		curclust = endclust = newclust;
@@ -927,28 +947,15 @@ static dir_entry *find_directory_entry(fsdata *mydata, int startsect,
 	return NULL;
 }
 
-static int do_fat_write(const char *filename, void *buffer, loff_t size,
-			loff_t *actwrite)
+static int read_fat_dbr(fsdata *mydata)
 {
-	dir_entry *dentptr, *retdent;
-	__u32 startsect;
-	__u32 start_cluster;
 	boot_sector bs;
 	volume_info volinfo;
-	fsdata datablock;
-	fsdata *mydata = &datablock;
-	int cursect;
-	int ret = -1, name_len;
-	char l_filename[VFAT_MAXLEN_BYTES];
-
-	*actwrite = size;
-	dir_curclust = 0;
 
 	if (read_bootsectandvi(&bs, &volinfo, &mydata->fatsize)) {
 		debug("error: reading boot sector\n");
 		return -1;
 	}
-
 	total_sector = bs.total_sect;
 	if (total_sector == 0)
 		total_sector = (int)cur_part_info.size; /* cast of lbaint_t */
@@ -960,7 +967,7 @@ static int do_fat_write(const char *filename, void *buffer, loff_t size,
 
 	mydata->fat_sect = bs.reserved;
 
-	cursect = mydata->rootdir_sect
+	mydata->rootdir_sect
 		= mydata->fat_sect + mydata->fatlength * bs.fats;
 	num_of_fats = bs.fats;
 
@@ -988,8 +995,128 @@ static int do_fat_write(const char *filename, void *buffer, loff_t size,
 		debug("Error: allocating memory\n");
 		return -1;
 	}
+	return 0;
+}
 
-	if (disk_read(cursect,
+/*This function is used for finding current folder located in start_curclust.*/
+static __u32 find_files_curclust(const char *file_name)
+{
+	__u32 startsect, start_cluster = 0;
+	fsdata datablock;
+	fsdata *mydata = &datablock;
+	dir_entry *dentptr, *retdent;
+	const char *cur, *start, *end;
+	int name_len;
+	char filename[FILENAME_LEN_BYTES] = {0};
+
+	memset(&datablock, 0, sizeof(fsdata));
+	if (read_fat_dbr(mydata))
+		return -1;
+
+	cur = start = file_name;
+
+	while(*cur != '\0') {
+		while(*cur == '/')
+			cur ++;
+		start = cur;
+		while(*cur != '/' && *cur != '\0')
+			cur ++;
+
+		end = cur;
+		name_len = end - start;
+		memcpy(filename, start, name_len);
+		filename[name_len] = '\0';
+
+		if (start_cluster == 0)
+			startsect = mydata->rootdir_sect;
+		else
+			startsect = mydata->data_begin + start_cluster * mydata->clust_size;
+
+		if (disk_read(startsect,
+			(mydata->fatsize == 32) ?
+			(mydata->clust_size) :
+			PREFETCH_BLOCKS, do_fat_read_at_block) < 0) {
+				debug("Error: reading rootdir block\n");
+				free(mydata->fatbuf);
+				return -1;
+			}
+
+		dentptr = (dir_entry *) do_fat_read_at_block;
+		retdent = find_directory_entry(mydata, startsect,
+					filename, dentptr, 0);
+		if (*cur != '\0') {
+			if(retdent) {
+				start_cluster = START(dentptr);
+				startsect = mydata->data_begin +
+					start_cluster * mydata->clust_size;
+				//debugf("start_cluster is %lu\t%lu\n",start_cluster,startsect);
+			}
+			else {
+				debugf("Error: pre-directory %s doesn't exist\n", filename);
+				free(mydata->fatbuf);
+				return -1;
+			}
+		}
+
+		debugf("start_cluster is %u\n",start_cluster);
+		}
+
+	free(mydata->fatbuf);
+	return start_cluster;
+}
+
+/*
+ *This function supports writing files in multi-directories.
+ *
+ *For example, file name is "a.txt"
+ *	path_name: "a.txt" ,    			file is located in root directory.
+ *	path_name: "ylog/a.txt", 			file is located in ylog folder.
+ *	path_name: "ylog/sysdump/a.txt",	file is located in ylog/sysdump folder.
+ *
+ */
+static int do_fat_write(const char *path_name, void *buffer, loff_t size,
+			loff_t *actwrite)
+{
+	__u32 startsect = 0, start_cluster = 0;
+	char l_filename[VFAT_MAXLEN_BYTES] = {0};
+	char filename[FILENAME_LEN_BYTES] = {0};
+	dir_entry *dentptr, *retdent;
+	fsdata datablock;
+	fsdata *mydata = &datablock;
+	const char *start, *end, *cur = path_name;
+	int ret = -1, name_len;
+
+	memset(&datablock, 0, sizeof(fsdata));
+	if (read_fat_dbr(mydata))
+		goto exit;
+	*actwrite = size;
+	dir_curclust = 0;
+	while(*cur != '\0') {
+		while(*cur == '/')
+			cur ++;
+		start = cur;
+		while(*cur != '/' && *cur != '\0')
+			cur ++;
+		end = cur;
+		name_len = end - start;
+		memcpy(filename, start, name_len);
+		filename[name_len] = '\0';
+		//debugf("filename is %s\n", filename);
+	}
+
+	start_cluster = find_files_curclust(path_name);
+	if (start_cluster < 0) {
+		debug("Error: find_files_curclust\n");
+		goto exit;
+	}
+	else if (start_cluster == 0)
+		startsect = mydata->rootdir_sect;
+	else
+		startsect = mydata->data_begin + start_cluster * mydata->clust_size;
+
+	dir_curclust = start_cluster;
+
+	if (disk_read(startsect,
 		(mydata->fatsize == 32) ?
 		(mydata->clust_size) :
 		PREFETCH_BLOCKS, do_fat_read_at_block) < 0) {
@@ -1006,13 +1133,12 @@ static int do_fat_write(const char *filename, void *buffer, loff_t size,
 	l_filename[name_len] = 0; /* terminate the string */
 	downcase(l_filename);
 
-	startsect = mydata->rootdir_sect;
 	retdent = find_directory_entry(mydata, startsect,
 				l_filename, dentptr, 0);
 	if (retdent) {
 		/* Update file size and start_cluster in a directory entry */
 		retdent->size = cpu_to_le32(size);
-		start_cluster = FAT2CPU16(retdent->start);
+		start_cluster = START(dentptr);
 		if (mydata->fatsize == 32)
 			start_cluster |=
 				(FAT2CPU16(retdent->starthi) << 16);
@@ -1112,4 +1238,425 @@ int file_fat_write(const char *filename, void *buffer, loff_t offset,
 
 	printf("writing %s\n", filename);
 	return do_fat_write(filename, buffer, maxsize, actwrite);
+}
+
+static void fill_dentry_folder(fsdata *mydata, dir_entry *dentptr,
+	const char *filename, __u32 start_cluster)
+{
+	if (mydata->fatsize == 32)
+		dentptr->starthi = cpu_to_le16((start_cluster & 0xffff0000) >> 16);
+	dentptr->start = cpu_to_le16(start_cluster & 0xffff);
+	dentptr->size = 0;    /*folder size*/
+	dentptr->attr = 0x10; /*folder attr*/
+	int len=strlen(filename);
+	int i=0;
+	memcpy(dentptr->name,filename,len);
+	for (i=len;i<8;i++)
+		(dentptr->name)[i] = ' ';
+	for (i=0;i<3;i++)
+		(dentptr->ext)[i] = ' ';
+}
+/*
+ *This function supports checking arbitrary level directory whether exists.
+
+ *For example, folder name is "a"
+ *	path_name: "a" ,    			folder is located in root directory.
+ *	path_name: "ylog/a", 			folder is located in ylog folder.
+ *	path_name: "ylog/sysdump/a",	folder is located in ylog/sysdump folder.
+ *
+ */
+struct dir_entry* check_folder_flag(const char *path_name)
+{
+	dir_entry *dentptr = NULL, *retdent = NULL;
+	char filename[FILENAME_LEN_BYTES] = {0};
+	__u32 startsect = 0, curclust = 0;
+	fsdata datablock;
+	fsdata *mydata = &datablock;
+	const char *start, *end, *cur;
+	int name_len = 0;
+
+	memset(&datablock, 0, sizeof(fsdata));
+	if(read_fat_dbr(mydata))
+		return NULL;
+
+	start = cur = path_name;
+	while(*cur != '\0') {
+		while(*cur == '/')
+			cur ++;
+		start = cur;
+		while(*cur != '/' && *cur != '\0')
+			cur ++;
+		end = cur;
+		name_len = end - start;
+		memcpy(filename, start, name_len);
+		filename[name_len] = '\0';
+		//debugf("filename is %s\n", filename);
+		if (curclust == 0)
+			startsect = mydata->rootdir_sect;
+		else
+			startsect = mydata->data_begin + curclust * mydata->clust_size;
+
+		if (disk_read(startsect,
+			(mydata->fatsize == 32) ?
+			(mydata->clust_size) :
+			PREFETCH_BLOCKS, do_fat_read_at_block) < 0) {
+				debugf("Error: reading rootdir block\n");
+				return NULL;
+			}
+
+		dentptr = (dir_entry *) do_fat_read_at_block;
+		retdent = find_directory_entry(mydata, startsect,
+				filename, dentptr, 0);
+
+		if (retdent) {
+			debugf("%s folder already exist!\n", filename);
+			curclust = START(dentptr);
+		}
+		else if (*cur != '\0') {
+			debugf("Error: pre-directory %s doesn't exist\n", filename);
+			free(mydata->fatbuf);
+			return NULL;
+		}
+	}
+
+	free(mydata->fatbuf);
+	return retdent;
+}
+
+/*
+ * This function supports to create arbitrary level folder, but only shortname.
+ *
+ *For example, folder name is "a"
+ *	path_name: "a" ,    			folder is located in root directory.
+ *	path_name: "ylog/a", 			folder is located in ylog folder.
+ *	path_name: "ylog/sysdump/a",	folder is located in ylog/sysdump folder.
+ *
+ */
+int do_new_folder(const char* path_name)
+{
+	dir_entry *retdent = NULL, *dentptr = NULL;
+	__u32 start_cluster = 0, curclust = 0, startsect = 0;
+	fsdata datablock;
+	fsdata *mydata = &datablock;
+	char filename[FILENAME_LEN_BYTES] = {0};
+	int ret = -1, name_len;
+	unsigned long size= 0;
+	const char *start, *end, *cur;
+
+	memset(&datablock, 0, sizeof(fsdata));
+	if(read_fat_dbr(mydata))
+		goto exit;
+
+	cur = path_name;
+	start = path_name;
+
+	while(*cur != '\0') {
+		while(*cur == '/')
+			cur ++;
+		start = cur;
+		while(*cur != '/' && *cur != '\0')
+			cur ++;
+		end = cur;
+		name_len = end - start;
+		memcpy(filename, start, name_len);
+		filename[name_len] = '\0';
+		if (curclust == 0)
+			startsect = mydata->rootdir_sect;
+		else
+			startsect = mydata->data_begin + curclust * mydata->clust_size;
+
+		if (disk_read(startsect,
+			(mydata->fatsize == 32) ?
+			(mydata->clust_size) :
+			PREFETCH_BLOCKS, do_fat_read_at_block) < 0) {
+			debug("Error: reading rootdir block\n");
+			goto exit;
+		}
+
+		dentptr = (dir_entry *) do_fat_read_at_block;
+		retdent = find_directory_entry(mydata, startsect,
+				filename, dentptr, 0);
+		if (retdent) {
+			debugf("%s folder already exit!\n", filename);
+			if (*cur == '\0') {
+				free(mydata->fatbuf);
+				return 0;
+			}
+			curclust = START(dentptr);
+		}
+		else {
+			set_name(empty_dentptr, filename);
+			/*fill_dir_slot(mydata, &empty_dentptr, filename);*/
+			ret = start_cluster = find_empty_cluster(mydata);
+			if (ret < 0) {
+				debugf("Error: finding empty cluster\n");
+				goto exit;
+			}
+
+			ret = check_overflow(mydata, start_cluster, size);
+			if (ret) {
+				debugf("Error: %ld overflow\n", size);
+				goto exit;
+			}
+
+			fill_dentry(mydata, empty_dentptr, filename,
+				start_cluster, 0, 0x10);
+			/*downcase(empty_dentptr->name);*/
+			ret = set_fatent_value(mydata, start_cluster, 0xfffffff);
+			if (ret) {
+				debugf("Error: setting fatent value failed.\n");
+				goto exit;
+			}
+
+			ret = flush_fat_buffer(mydata);/*write FAT table.*/
+			if (ret) {
+				debugf("Error: flush fat buffer\n");
+				goto exit;
+			}
+			dir_curclust = curclust;
+
+		ret = set_cluster(mydata, dir_curclust,
+			get_dentfromdir_block,
+			mydata->clust_size * mydata->sect_size);
+		if (ret) {
+			printf("Error: writing directory entry\n");
+			goto exit;
+		}
+
+		if (get_cluster(mydata, start_cluster, get_dentfromdir_block,
+			mydata->clust_size * mydata->sect_size) != 0) {
+			printf("Error: reading directory block\n");
+			goto exit;
+		}
+
+			memset(get_dentfromdir_block,0x00,mydata->clust_size * mydata->sect_size);
+			dir_entry * current_adr= (dir_entry *)get_dentfromdir_block;
+			fill_dentry_folder(mydata, current_adr++, ".", start_cluster);
+			fill_dentry_folder(mydata, current_adr, "..", curclust);
+			ret = set_cluster(mydata, start_cluster,
+				    get_dentfromdir_block, mydata->clust_size * mydata->sect_size);
+			if (ret) {
+				printf("Error: writing directory entry\n");
+				goto exit;
+			}
+			curclust = start_cluster;
+			debugf("curclust is %u\n",curclust);
+		}
+	}
+
+exit:
+	free(mydata->fatbuf);
+	return ret;
+}
+
+/*
+ * This function supports to rename arbitrary level folder.
+ * scr is path, dest is new path.
+ *
+ * For example, source folder name is "a"
+ *		path_name: "a" ,    			folder is located in root directory.
+ *		path_name: "ylog/a", 			folder is located in ylog folder.
+ *		path_name: "ylog/sysdump/a",	folder is located in ylog/sysdump folder.
+ *
+ * It's same as dest folder.
+ *
+ */
+
+int rename_folder(const char *scr, const char *dest)
+{
+	dir_entry *retdent;
+	fsdata datablock;
+	fsdata *mydata = &datablock;
+	const char *cur, *start, *end;
+	char filename[FILENAME_LEN_BYTES] = {0};
+	__u32 start_cluster = 0;
+	int ret =0, name_len = 0;
+
+	start_cluster = find_files_curclust(scr);
+	cur = start = dest;
+	retdent = check_folder_flag(scr);
+
+	memset(&datablock, 0, sizeof(fsdata));
+	if(read_fat_dbr(mydata))
+		goto exit;
+
+	while(*cur != '\0') {
+		while(*cur == '/')
+			cur ++;
+		start = cur;
+		while(*cur != '/' && *cur != '\0')
+			cur ++;
+		end = cur;
+		name_len = end - start;
+		memcpy(filename, start, name_len);
+		filename[name_len] = '\0';
+		//debugf("filename is %s\n", filename);
+	}
+
+	if(retdent) {
+		set_name(retdent, filename);
+		/*downcase(retdent->name);*/
+		ret = set_cluster(mydata, start_cluster,
+			get_dentfromdir_block,
+			mydata->clust_size * mydata->sect_size);
+		if (ret) {
+			debug("Error: writing directory entry.\n");
+			goto exit;
+			}
+		}
+	else {
+		debug("Error: source folder doesn't exist.\n");
+		goto exit;
+		}
+exit:
+	free(mydata->fatbuf);
+	return ret;
+}
+
+int delete_files(const char *filename)
+{
+	int ret =0;
+	__u32 curclust, start_cluster;
+	dir_entry *retdent = NULL;
+	fsdata datablock;
+	fsdata *mydata = &datablock;
+
+	memset(&datablock, 0, sizeof(fsdata));
+	if(read_fat_dbr(mydata))
+		goto exit;
+
+	start_cluster = find_files_curclust(filename);
+	retdent = check_folder_flag(filename);
+	if(!retdent) {
+		debugf("Error: %s file doesn't exist.\n", filename);
+		goto exit;
+	}
+	curclust = START(retdent);
+	retdent -> name[0] = DELETED_FLAG;
+	retdent -> starthi = 0;
+
+	ret = clear_fatent(mydata, curclust);
+	if (ret) {
+		debugf("Error: clearing FAT entries.\n");
+		goto exit;
+		}
+	ret = flush_fat_buffer(mydata);
+		if (ret) {
+			debugf("Error: flush fat buffer.\n");
+			goto exit;
+		}
+	ret = set_cluster(mydata, start_cluster,
+			get_dentfromdir_block,
+			mydata->clust_size * mydata->sect_size);
+		if (ret) {
+			debug("Error: writing directory entry\n");
+			goto exit;
+	}
+
+exit:
+	free(mydata->fatbuf);
+	return ret;
+}
+
+/*
+ * This function supports to delete arbitrary level folder.
+ *
+ * For example, path name is "a"
+ *		path_name: "a",    			folder is located in root directory.
+ *		path_name: "ylog/a", 			folder is located in ylog folder.
+ *		path_name: "ylog/sysdump/a",	folder is located in ylog/sysdump folder.
+ *
+ * The function is combined with "delete_files", this function checks out
+ * specific files in the folder, and "delete_files" is used for deleting.
+ *
+ */
+
+int delete_folder(const char *path_name)
+{
+	dir_entry *retdent = NULL, *dentptr = NULL;
+	fsdata datablock;
+	fsdata *mydata = &datablock;
+	__u32 curclust = 0;
+	int ret =0, i, name_len;
+	char filename[FILENAME_LEN_BYTES] = {0};
+	char file_name[FILENAME_LEN_BYTES] = {0};
+
+	name_len = strlen(path_name);
+	memcpy(filename, path_name, name_len);
+	filename[name_len] = '/';
+	filename[name_len + 1] = '\0';
+
+	memset(&datablock, 0, sizeof(fsdata));
+	if(read_fat_dbr(mydata))
+		goto exit;
+	retdent = check_folder_flag(path_name);
+
+	if(!retdent) {
+		debugf("Error: %s folder doesn't exist.\n", path_name);
+		goto exit;
+	}
+	curclust = START(retdent);
+
+	if (get_cluster(mydata, curclust, do_fat_read_at_block,
+			    mydata->clust_size * mydata->sect_size) != 0) {
+			debug("Error: reading directory block.\n");
+			goto exit;
+	}
+
+	dentptr = (dir_entry *)do_fat_read_at_block;
+
+	for (i = 0; i < DIRENTSPERCLUST; i++) {
+		char l_name[VFAT_MAXLEN_BYTES];
+
+		l_name[0] = '\0';
+		if (dentptr->name[0] == DELETED_FLAG) {
+			dentptr++;
+			if (is_next_clust(mydata, dentptr))
+				break;
+			continue;
+		}
+		if ((dentptr->attr & ATTR_VOLUME)) {
+			if (vfat_enabled &&
+			    (dentptr->attr & ATTR_VFAT) &&
+			    (dentptr->name[0] & LAST_LONG_ENTRY_MASK)) {
+				get_long_file_name(mydata, curclust,
+					     do_fat_read_at_block,
+					     &dentptr, l_name);
+				debug("vfatname: |%s|\n", l_name);
+				//debug("dentptr->size is %x\n", dentptr->size);
+				if(dentptr->size == 0)
+					continue;
+				strcat(file_name,filename);
+				strcat(file_name,l_name);
+				//debugf("file_name is %s\n", file_name);
+				ret = delete_files(file_name);
+				memset(file_name, 0, strlen(file_name));
+				if (ret) {
+					debug("Error: delete_files.\n");
+					goto exit;
+				}
+			} else {
+				/* Volume label or VFAT entry */
+				dentptr++;
+				if (is_next_clust(mydata, dentptr))
+					break;
+				continue;
+			}
+		}
+		if (dentptr->name[0] == 0) {
+			debugf("Dentname == NULL - %d\n", i);
+			break;
+		}
+		dentptr ++;
+	}
+
+	ret = delete_files(path_name);
+	if (ret) {
+		debug("Error: delete_folder.\n");
+		goto exit;
+	}
+
+exit:
+	free(mydata->fatbuf);
+	return ret;
 }

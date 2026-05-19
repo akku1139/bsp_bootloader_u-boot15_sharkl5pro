@@ -24,7 +24,7 @@
  */
 
 .globl _start
-
+.globl _start_hyp
 /*
  *************************************************************************
  *
@@ -60,6 +60,16 @@ _start:
 	ldr	pc, _irq
 	ldr	pc, _fiq
 
+_start_hyp:
+	b       reset
+	ldr     pc, _handle_hyp
+	ldr     pc, _handle_hyp
+	ldr     pc, _handle_hyp
+	ldr     pc, _handle_hyp
+	ldr     pc, _handle_hyp
+	ldr     pc, _irq_hyp
+	ldr     pc, _handle_hyp
+
 /*
  *************************************************************************
  *
@@ -85,7 +95,8 @@ _data_abort:		.word data_abort
 _not_used:		.word not_used
 _irq:			.word irq
 _fiq:			.word fiq
-
+_handle_hyp:		.word handle_hyp
+_irq_hyp:		.word irq_hyp
 	.balignl 16,0xdeadbeef
 
 /*
@@ -159,6 +170,8 @@ FIQ_STACK_START:
 
 #define MODE_SVC 0x13
 #define I_BIT	 0x80
+
+.arch_extension virt
 
 /*
  * use bad_save_user_regs for abort/prefetch/undef/swi ...
@@ -287,5 +300,16 @@ fiq:
 	bl	do_fiq
 
 #endif /* CONFIG_USE_IRQ */
+
+handle_hyp:
+	b	.
+
+irq_hyp:
+	sub	sp, sp, #S_FRAME_SIZE
+	stmia	sp, {r0 - r12,r14}
+	bl do_irq
+	ldmia	sp, {r0 - r12,r14}
+	add	sp, sp, #S_FRAME_SIZE
+	eret
 
 #endif	/* CONFIG_SPL_BUILD */

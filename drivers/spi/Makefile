@@ -48,3 +48,7 @@ obj-$(CONFIG_TEGRA20_SLINK) += tegra20_slink.o
 obj-$(CONFIG_TI_QSPI) += ti_qspi.o
 obj-$(CONFIG_XILINX_SPI) += xilinx_spi.o
 obj-$(CONFIG_ZYNQ_SPI) += zynq_spi.o
+obj-$(CONFIG_SPRD_SPI) += sprd_spi.o
+obj-$(CONFIG_SPRD_SPI_V2) += sprd_spi_v2.o
+obj-$(CONFIG_DM_SPRD_ADI) += sprd_adi.o
+obj-$(CONFIG_DM_SPRD_SPI) += sprd_dm_spi.o

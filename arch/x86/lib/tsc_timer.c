@@ -367,3 +367,10 @@ int timer_init(void)
 
 	return 0;
 }
+
+/* KHZ step, add for SPRD driver usage */
+uint32_t SCI_GetTickCount(void)
+{
+	return get_ms_timer();
+}
+

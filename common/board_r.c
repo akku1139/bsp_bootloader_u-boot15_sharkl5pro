@@ -268,7 +268,11 @@ static int initr_malloc(void)
 	      gd->malloc_ptr / 1024);
 #endif
 	/* The malloc area is immediately below the monitor copy in DRAM */
+#ifdef CONFIG_NO_RELOCATION
+	malloc_start = gd->no_relloc_malloc_addr;
+#else
 	malloc_start = gd->relocaddr - TOTAL_MALLOC_LEN;
+#endif
 	mem_malloc_init((ulong)map_sysmem(malloc_start, TOTAL_MALLOC_LEN),
 			TOTAL_MALLOC_LEN);
 	return 0;
@@ -288,7 +292,8 @@ static int initr_dm(void)
 	/* Save the pre-reloc driver model and start a new one */
 	gd->dm_root_f = gd->dm_root;
 	gd->dm_root = NULL;
-	return dm_init_and_scan(false);
+	dm_init_and_scan(false);
+	return 0;
 }
 #endif
 
@@ -400,11 +405,31 @@ static int initr_onenand(void)
 #ifdef CONFIG_GENERIC_MMC
 static int initr_mmc(void)
 {
-	puts("MMC:   ");
 	mmc_initialize(gd->bd);
 	return 0;
 }
 #endif
+
+#ifdef CONFIG_EMMC_BOOT
+static int initr_board_mmc(void)
+{
+	puts("MMC:   ");
+	gd->boot_device = BOOT_DEVICE_EMMC;
+	board_mmc_initialize(gd->bd);
+	return 0;
+}
+#endif
+
+#ifdef CONFIG_UFS
+static int initr_ufs(void)
+{
+	puts("UFS:   ");
+	gd->boot_device = BOOT_DEVICE_UFS;
+	ufs_init();
+	return 0;
+}
+#endif
+
 
 #ifdef CONFIG_HAS_DATAFLASH
 static int initr_dataflash(void)
@@ -670,11 +695,33 @@ static int run_main_loop(void)
 #ifdef CONFIG_SANDBOX
 	sandbox_main_loop_init();
 #endif
+	/* initialize uboot log */
+	init_write_log();
+
 	/* main_loop() can return to retry autoboot, if so just run it again */
 	for (;;)
 		main_loop();
 	return 0;
 }
+
+#ifdef CONFIG_SPRD_LOG
+extern LOG_BUFFER *p_log_buffer;
+
+#ifdef CONFIG_DTS_MEM_LAYOUT
+extern uint32_t log_buffer_enabled_flag;
+
+static int get_log_buffer()
+{
+	unsigned long buf_base, buf_size;
+	get_buffer_base_size_from_dt("heap@8", &buf_base, &buf_size);
+	p_log_buffer = (LOG_BUFFER *)buf_base;
+	log_buffer_enabled_flag = 1;
+	debug("log base %lx\n", p_log_buffer);
+
+	return 0;
+}
+#endif
+#endif
 
 /*
  * Over time we hope to remove these functions with code fragments and
@@ -686,6 +733,7 @@ static int run_main_loop(void)
  * TODO: perhaps reset the watchdog in the initcall function after each call?
  */
 init_fnc_t init_sequence_r[] = {
+	interrupt_init,
 	initr_trace,
 	initr_reloc,
 	/* TODO: could x86/PPC have this also perhaps? */
@@ -711,7 +759,7 @@ init_fnc_t init_sequence_r[] = {
 #ifdef CONFIG_DM
 	initr_dm,
 #endif
-#ifdef CONFIG_ARM
+#if defined(CONFIG_ARM) || defined(CONFIG_X86)
 	board_init,	/* Setup chipselects */
 #endif
 	/*
@@ -781,8 +829,16 @@ init_fnc_t init_sequence_r[] = {
 #ifdef CONFIG_CMD_ONENAND
 	initr_onenand,
 #endif
+#ifndef  CONFIG_ZEBU
 #ifdef CONFIG_GENERIC_MMC
 	initr_mmc,
+#endif
+#endif
+#ifdef CONFIG_EMMC_BOOT
+	initr_board_mmc,
+#endif
+#ifdef CONFIG_UFS
+	initr_ufs,
 #endif
 #ifdef CONFIG_HAS_DATAFLASH
 	initr_dataflash,
@@ -822,7 +878,6 @@ init_fnc_t init_sequence_r[] = {
 #ifdef CONFIG_CMD_KGDB
 	initr_kgdb,
 #endif
-	interrupt_init,
 #if defined(CONFIG_ARM) || defined(CONFIG_AVR32)
 	initr_enable_interrupts,
 #endif
@@ -886,8 +941,14 @@ init_fnc_t init_sequence_r[] = {
 	run_main_loop,
 };
 
+extern uint32_t uboot_start_time;
 void board_init_r(gd_t *new_gd, ulong dest_addr)
 {
+#if defined(CONFIG_SPRD_LOG) && defined(CONFIG_DTS_MEM_LAYOUT)
+	get_log_buffer();
+#endif
+
+	uboot_start_time = SCI_GetTickCount();
 #ifdef CONFIG_NEEDS_MANUAL_RELOC
 	int i;
 #endif

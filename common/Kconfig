@@ -474,6 +474,12 @@ config CMD_SOUND
 	     sound init   - set up sound system
 	     sound play   - play a sound
 
+config CMD_UBOOT_IT_TEST
+       bool "uboot_it_test"
+       default n
+       help
+        uboot it test every driver module
+
 endmenu
 
 menu "Boot timing"

@@ -17,3 +17,16 @@ obj-y	+= transition.o
 
 obj-$(CONFIG_FSL_LSCH3) += fsl-lsch3/
 obj-$(CONFIG_TARGET_XILINX_ZYNQMP) += zynqmp/
+obj-$(CONFIG_SC9860) += whale2/
+obj-$(CONFIG_SOC_SHARKLJ1) += sharklj1/
+obj-$(CONFIG_SOC_SHARKLE) += sharkle/
+obj-$(CONFIG_SOC_SHARKLER) += sharkler/
+obj-$(CONFIG_SOC_SHARKL3) += sharkl3/
+obj-$(CONFIG_SOC_ROC1) += roc1/
+obj-$(CONFIG_SOC_SHARKL5) += sharkl5/
+obj-$(CONFIG_SOC_ORCA) += orca/
+obj-$(CONFIG_SOC_SHARKL5PRO) += sharkl5pro/
+obj-$(CONFIG_SOC_QOGIRL6) += qogirl6/
+obj-$(CONFIG_SOC_QOGIRN6PRO) += qogirn6pro/
+obj-$(CONFIG_SOC_QOGIRL6) += qogirl6/
+

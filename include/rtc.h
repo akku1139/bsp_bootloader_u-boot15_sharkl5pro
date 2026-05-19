@@ -16,7 +16,7 @@
 
 #include <bcd.h>
 #include <rtc_def.h>
-
+#include <common.h>
 #ifdef CONFIG_DM_RTC
 
 struct rtc_ops {
@@ -28,8 +28,21 @@ struct rtc_ops {
 	 *
 	 * @dev:	Device to read from
 	 * @time:	Place to put the time that is read
+	 * @return  0 if OK, -ve on error
 	 */
 	int (*get)(struct udevice *dev, struct rtc_time *time);
+
+	/**
+	 * poweroff_alarm() - get the poweroff_alarm
+	 *
+	 * read poweroff_alarm from the RTC device.
+	 *
+	 * @dev:	Device to read from
+	 * @check_int:   Flag to decide whether to judge alarm interrupt
+	 * @poweroff:	place to put poweroff_alarm is read
+	 * @return 0 if OK, -ve on error
+	 */
+	int (*poweroff_alarm)(struct udevice *dev, bool check_int, bool *poweroff);
 
 	/**
 	 * set() - set the current time
@@ -37,8 +50,9 @@ struct rtc_ops {
 	 * Sets the time in the RTC device. The driver can expect every
 	 * field to be set correctly.
 	 *
-	 * @dev:	Device to read from
+	 * @dev:	Device to set from
 	 * @time:	Time to write
+	 * @return 0 if OK, -ve on error
 	 */
 	int (*set)(struct udevice *dev, const struct rtc_time *time);
 
@@ -49,7 +63,7 @@ struct rtc_ops {
 	 * be unset by this method, so should be set after this method is
 	 * called.
 	 *
-	 * @dev:	Device to read from
+	 * @dev:	Device to reset from
 	 * @return 0 if OK, -ve on error
 	 */
 	int (*reset)(struct udevice *dev);
@@ -85,6 +99,16 @@ struct rtc_ops {
  * @return 0 if OK, -ve on error
  */
 int dm_rtc_get(struct udevice *dev, struct rtc_time *time);
+
+/**
+ * dm_rtc_get_poweroff_alarm() - Read the poweroff_alarm an RTC
+ *
+ * @dev:	Device to read from
+ * @check_int:   Flag to decide whether to judge alarm interrupt
+ * @poweroff:	place to put poweroff_alarm is read
+ * @return 0 if OK, -ve on error
+ */
+int dm_rtc_get_poweroff_alarm(struct udevice *dev, bool check_int, bool *poweroff);
 
 /**
  * dm_rtc_put() - Write a time to an RTC

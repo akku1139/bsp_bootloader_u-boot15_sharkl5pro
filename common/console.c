@@ -17,6 +17,14 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
+#ifdef CONFIG_SPRD_LOG
+extern LOG_BUFFER *p_log_buffer;
+
+#ifdef CONFIG_DTS_MEM_LAYOUT
+extern uint32_t log_buffer_enabled_flag;
+#endif
+#endif
+
 static int on_console(const char *name, const char *value, enum env_op op,
 	int flags)
 {
@@ -515,6 +523,13 @@ void puts(const char *s)
 	}
 }
 
+#ifdef CONFIG_SPRD_LOG
+__weak int log2pc(char *log, int len)
+{
+	return -1;
+}
+#endif
+
 int printf(const char *fmt, ...)
 {
 	va_list args;
@@ -532,7 +547,53 @@ int printf(const char *fmt, ...)
 	 * anything we ever want to print.
 	 */
 	i = vscnprintf(printbuffer, sizeof(printbuffer), fmt, args);
+
 	va_end(args);
+
+#ifdef CONFIG_SPRD_LOG
+	/* used for log
+	*/
+#ifdef CONFIG_DTS_MEM_LAYOUT
+	if (log_buffer_enabled_flag == 1) {
+#endif
+		/*
+		 * simplly add timestamp on the head of each line,
+		 *   magic number 11 is strlen("[%08d] ")
+		 */
+		if (i > 0 && (p_log_buffer->spare - 1) >= (i + 11)) {
+			static int lastn = 1;
+			char tmp[12];
+
+			if (lastn) {
+				sprintf(tmp, "[%08d] ", SCI_GetTickCount() & 0x52FFFFFF);
+				memcpy(p_log_buffer->pointer, tmp, 11);
+				p_log_buffer->used += 11;
+				p_log_buffer->pointer += 11;
+				p_log_buffer->spare = p_log_buffer->size - p_log_buffer->used;
+				lastn = 0;
+			}
+			if (printbuffer[i - 1] == '\n')
+				lastn = 1;
+
+			memcpy(p_log_buffer->pointer, printbuffer, i);
+			p_log_buffer->used += i;
+			p_log_buffer->pointer += i;
+			p_log_buffer->spare = p_log_buffer->size - p_log_buffer->used;
+
+			if (p_log_buffer->log2pc_start != p_log_buffer->pointer) {
+				/* Write the string to PC */
+				if (!log2pc(p_log_buffer->log2pc_start,
+						p_log_buffer->pointer - p_log_buffer->log2pc_start))
+					p_log_buffer->log2pc_start = p_log_buffer->pointer;
+			}
+		}
+
+#ifdef CONFIG_DTS_MEM_LAYOUT
+	}
+#endif
+
+
+#endif
 
 	/* Print the string */
 	puts(printbuffer);
@@ -711,13 +772,16 @@ int console_assign(int file, const char *devname)
 /* Called before relocation - use serial functions */
 int console_init_f(void)
 {
+#ifdef CONFIG_DM_SERIAL
+	if(!gd->cur_serial_dev)
+		return 0;
+#endif
 	gd->have_console = 1;
 
 #ifdef CONFIG_SILENT_CONSOLE
 	if (getenv("silent") != NULL)
 		gd->flags |= GD_FLG_SILENT;
 #endif
-
 	print_pre_console_buffer(PRE_CONSOLE_FLUSHPOINT1_SERIAL);
 
 	return 0;

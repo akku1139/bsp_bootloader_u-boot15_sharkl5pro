@@ -22,5 +22,12 @@ obj-y += memory/
 obj-y += pwm/
 obj-y += input/
 # SOC specific infrastructure drivers.
+obj-$(CONFIG_CLK) += clk/
 obj-y += soc/
 obj-y += thermal/
+obj-$(CONFIG_UFS) += ufs/
+obj-y += hwtracing/coresight/
+obj-$(CONFIG_SENSOR_HUB_UBOOT) += sensor_hub/
+obj-$(CONFIG_DM_DSPBOOT) += dspboot/
+obj-$(CONFIG_LED) += led/
+obj-y += pinctrl/

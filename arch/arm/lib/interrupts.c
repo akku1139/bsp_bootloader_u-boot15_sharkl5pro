@@ -25,11 +25,12 @@
 
 DECLARE_GLOBAL_DATA_PTR;
 
+struct pt_regs regs_sav;
+
 #ifdef CONFIG_USE_IRQ
 int interrupt_init (void)
 {
 	unsigned long cpsr;
-
 	/*
 	 * setup up stacks if necessary
 	 */
@@ -42,6 +43,8 @@ int interrupt_init (void)
 			     : "=r" (cpsr)
 			     :
 			     : "memory");
+
+	if( (cpsr&0xf) != 0xa) {
 
 	__asm__ __volatile__("msr cpsr_c, %0\n"
 			     "mov sp, %1\n"
@@ -61,6 +64,7 @@ int interrupt_init (void)
 			     :
 			     : "r" (cpsr)
 			     : "memory");
+	}
 
 	return arch_interrupt_init();
 }
@@ -86,7 +90,7 @@ int disable_interrupts (void)
 {
 	unsigned long old,temp;
 	__asm__ __volatile__("mrs %0, cpsr\n"
-			     "orr %1, %0, #0xc0\n"
+			     "orr %1, %0, #0x80\n"
 			     "msr cpsr_c, %1"
 			     : "=r" (old), "=r" (temp)
 			     :
@@ -134,6 +138,8 @@ void show_regs (struct pt_regs *regs)
 	"UK8_32",	"UK9_32",	"HYP_32",	"UND_32",
 	"UK12_32",	"UK13_32",	"UK14_32",	"SYS_32",
 	};
+
+	memcpy(&regs_sav, regs, sizeof(regs_sav));
 
 	flags = condition_codes (regs);
 
@@ -198,6 +204,7 @@ void do_not_used (struct pt_regs *pt_regs)
 	bad_mode ();
 }
 
+#ifndef CONFIG_USE_IRQ
 void do_fiq (struct pt_regs *pt_regs)
 {
 	printf ("fast interrupt request\n");
@@ -205,7 +212,6 @@ void do_fiq (struct pt_regs *pt_regs)
 	bad_mode ();
 }
 
-#ifndef CONFIG_USE_IRQ
 void do_irq (struct pt_regs *pt_regs)
 {
 	printf ("interrupt request\n");

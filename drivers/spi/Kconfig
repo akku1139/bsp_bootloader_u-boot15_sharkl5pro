@@ -123,6 +123,11 @@ config ZYNQ_SPI
 	  access the SPI NOR flash on platforms embedding this Zynq
 	  SPI IP core.
 
+config DM_SPRD_ADI
+	bool "Sprd ADI driver"
+	help
+	  Enable the Sprd ADI driver. This driver can be used to
+	  access the Sprd PMIC.
 endif # if DM_SPI
 
 config FSL_ESPI

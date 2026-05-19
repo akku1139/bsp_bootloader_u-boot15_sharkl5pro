@@ -254,7 +254,7 @@ int usb_lowlevel_stop(int index)
 #ifdef CONFIG_MUSB_GADGET
 static struct musb *gadget;
 
-int usb_gadget_handle_interrupts(int index)
+int usb_gadget_handle_interrupts()
 {
 	WATCHDOG_RESET();
 	if (!gadget || !gadget->isr)
@@ -324,7 +324,7 @@ int musb_register(struct musb_hdrc_platform_data *plat, void *bdata,
 	}
 
 	*musbp = musb_init_controller(plat, (struct device *)bdata, ctl_regs);
-	if (!musbp) {
+	if (!(*musbp)) {
 		printf("Failed to init the controller\n");
 		return -EIO;
 	}

@@ -13,6 +13,8 @@
 #ifndef _LCD_H_
 #define _LCD_H_
 #include <lcd_console.h>
+#include <u-boot/zlib.h>
+#include <bzlib.h>
 #if defined(CONFIG_CMD_BMP) || defined(CONFIG_SPLASH_SCREEN)
 #include <bmp_layout.h>
 #include <asm/byteorder.h>
@@ -56,6 +58,19 @@ typedef struct vidinfo {
 	ushort	*cmap;		/* Pointer to the colormap */
 	void	*priv;		/* Pointer to driver-specific data */
 } vidinfo_t;
+
+typedef struct rgb24{
+    u8 b;
+    u8 g;
+    u8 r;
+} rgb24_t;
+
+typedef struct argb32 {
+    u8 b;
+    u8 g;
+    u8 r;
+    u8 a;
+} rgb32_t;
 
 static __maybe_unused ushort *configuration_get_cmap(void)
 {
@@ -115,6 +130,7 @@ int lcd_getbgcolor(void);
  */
 int lcd_getfgcolor(void);
 
+void lcd_setfgcolor(int color);
 /**
  * Set the position of the text cursor
  *
@@ -197,13 +213,8 @@ void lcd_sync(void);
 #define CONSOLE_COLOR_WHITE	0xffff		/* Must remain last / highest */
 #endif /* color definitions */
 
-#if LCD_BPP == LCD_COLOR16
-#define fbptr_t ushort
-#elif LCD_BPP == LCD_COLOR32
-#define fbptr_t u32
-#else
-#define fbptr_t uchar
-#endif
+#define CONSOLE_COLOR_BLACK2  0
+#define CONSOLE_COLOR_WHITE2  0xFFFFFFFF
 
 #ifndef PAGE_SIZE
 #define PAGE_SIZE	4096

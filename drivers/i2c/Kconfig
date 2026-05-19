@@ -73,3 +73,10 @@ config SYS_I2C_UNIPHIER_F
 	help
 	  Support for UniPhier FIFO-builtin I2C controller driver.
 	  This I2C controller is used on PH1-Pro4 or newer UniPhier SoCs.
+
+config SYS_DM_SPRD_I2C
+	bool "Spreadtrum i2c bus driver based on Driver Model"
+	depends on ARCH_SPRD && DM_I2C
+	help
+	  If you say yes to this option, it will enable the i2c bus driver
+	  for Spreadtrum/unisoc SoCs.

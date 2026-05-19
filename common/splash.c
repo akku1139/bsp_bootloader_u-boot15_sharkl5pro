@@ -23,8 +23,9 @@
 #include <common.h>
 #include <splash.h>
 #include <lcd.h>
+#include <logo_bin.h>
 
-__weak int splash_screen_prepare(void)
+__weak int splash_screen_prepare(uchar *logo_part_name, u8 *addr)
 {
 	return 0;
 }
@@ -53,16 +54,56 @@ void splash_get_pos(int *x, int *y)
 #endif /* CONFIG_SPLASH_SCREEN_ALIGN */
 
 #if defined(CONFIG_SPLASH_SCREEN) && defined(CONFIG_LCD)
-int lcd_splash(ulong addr)
+int lcd_splash(uchar *logo_part_name)
 {
 	int x = 0, y = 0, ret;
+	u8 *addr;
+	u8 *s;
 
-	ret = splash_screen_prepare();
-	if (ret)
-		return ret;
+	s = getenv("splashimage");
+	if (!s) {
+		debugf("failed to get env from splashimage\n");
+		return -1;
+	}
+
+	addr = (u8 *) simple_strtoul(s, NULL, 16);
+	if (logo_type == LOGO_TYPE_BMP) {
+		ret = splash_screen_prepare(logo_part_name, addr);
+		if (ret)
+			return ret;
+	}
 
 	splash_get_pos(&x, &y);
 
 	return bmp_display(addr, x, y);
+}
+
+int splash_get_bpix(uchar *logo_part_name)
+{
+	u8 bpix;
+	u8 bmp[128] = {0};
+
+#ifndef CONFIG_ZEBU
+	if (0 != common_raw_read(logo_part_name, (uint64_t)sizeof(bmp), (uint64_t)0, bmp)) {
+		debug("failed to read logo partition:%s\n", logo_part_name);
+		return -1;
+	}
+
+	bpix = get_logo_bin_info(bmp, logo_part_name);
+
+#else
+	memcpy(bmp, 0xb0000000, (size_t)sizeof(bmp));
+	bpix = bmp_get_bpix(bmp);
+#endif
+
+	if (bpix == 8 || bpix == 16 || bpix == 24 || bpix == 32) {
+		panel_info.vl_bpix = bpix;
+		debugf("get bmp bpix = %d\n", bpix);
+	} else {
+		panel_info.vl_bpix = 8;
+		debugf("get bmp bpix format error! set default bpix = %d\n", panel_info.vl_bpix);
+	}
+
+	return 0;
 }
 #endif

@@ -76,6 +76,8 @@ void lcd_position_cursor(unsigned col, unsigned row);
  */
 int lcd_get_screen_rows(void);
 
+int lcd_get_screen_cureent_row(void);
+
 /**
  * lcd_get_screen_columns() - Get the total number of screen columns
  *

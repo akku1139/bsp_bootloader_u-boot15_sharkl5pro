@@ -686,6 +686,7 @@ int main(int argc, char *argv[])
 
 	if (!slre_compile(&slre, argv[1])) {
 		fprintf(stderr, "Error compiling slre: %s\n", slre.err_str);
+		(void) fclose(fp);
 		return 1;
 	}
 

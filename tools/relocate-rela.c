@@ -116,12 +116,14 @@ int main(int argc, char **argv)
 	    !read_num(argv[3], &rela_start) ||
 	    !read_num(argv[4], &rela_end)) {
 		fprintf(stderr, "%s: bad number\n", argv[0]);
+		fclose(f);
 		return 3;
 	}
 
 	if (rela_start > rela_end || rela_start < text_base ||
 	    (rela_end - rela_start) % sizeof(Elf64_Rela)) {
 		fprintf(stderr, "%s: bad rela bounds\n", argv[0]);
+		fclose(f);
 		return 3;
 	}
 
@@ -145,6 +147,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "%s: %s: read rela failed at %"
 					PRIx64 "\n",
 				argv[0], argv[1], pos);
+			fclose(f);
 			return 4;
 		}
 
@@ -161,6 +164,7 @@ int main(int argc, char **argv)
 		if (swrela.r_offset < text_base) {
 			fprintf(stderr, "%s: %s: bad rela at %" PRIx64 "\n",
 				argv[0], argv[1], pos);
+			fclose(f);
 			return 4;
 		}
 
@@ -175,6 +179,7 @@ int main(int argc, char **argv)
 		if (fwrite(&rela.r_addend, sizeof(rela.r_addend), 1, f) != 1) {
 			fprintf(stderr, "%s: %s: write failed at %" PRIx64 "\n",
 				argv[0], argv[1], addr);
+			fclose(f);
 			return 4;
 		}
 	}

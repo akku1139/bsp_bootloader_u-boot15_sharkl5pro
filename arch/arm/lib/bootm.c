@@ -158,7 +158,7 @@ static void setup_initrd_tag(bd_t *bd, ulong initrd_start, ulong initrd_end)
 static void setup_serial_tag(struct tag **tmp)
 {
 	struct tag *params = *tmp;
-	struct tag_serialnr serialnr;
+	struct tag_serialnr serialnr = {0};
 
 	get_board_serial(&serialnr);
 	params->hdr.tag = ATAG_SERIAL;

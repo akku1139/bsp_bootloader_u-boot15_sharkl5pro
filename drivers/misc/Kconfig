@@ -1,3 +1,12 @@
+config MISC
+	bool "Enable Driver Model for Misc drivers"
+	depends on DM
+	help
+	  Enable driver model for miscellaneous devices. This class is
+	  used only for those do not fit other more general classes. A
+	  set of generic read, write and ioctl methods may be used to
+	  access the device.
+
 config CMD_CROS_EC
 	bool "Enable crosec command"
 	depends on CROS_EC
@@ -73,3 +82,27 @@ config PCA9551_I2C_ADDR
 	default 0x60
 	help
 	  The I2C address of the PCA9551 LED controller.
+
+config DM_SC27XX_ADC
+	bool "Spreadtrum sc27xx adc support"
+	depends on MISC
+	help
+	  This option enables support for Spreadtrum sc27xx adc driver.
+
+config DM_SC27XX_EFUSE
+	bool "Spreadtrum sc27xx efuse support"
+	depends on MISC
+	help
+	  This option enables support for Spreadtrum sc27xx efuse driver.
+
+config DM_SPRD_EFUSE
+	bool "Spreadtrum sprd efuse support"
+	depends on MISC
+	help
+	  This option enables support for Spreadtrum aon efuse driver.
+
+config DM_SC27XX_VIBRA
+	bool "Spreadtrum sc27xx vibrator support"
+	depends on MISC
+	help
+	  This option enables support for Spreadtrum sc27xx vibrator driver.

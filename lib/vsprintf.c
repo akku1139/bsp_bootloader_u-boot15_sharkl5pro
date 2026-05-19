@@ -24,6 +24,9 @@
 
 #include <div64.h>
 #define noinline __attribute__((noinline))
+#include <sprd_log.h>
+#include <sprd_kp.h>
+#include <boot_mode.h>
 
 unsigned long simple_strtoul(const char *cp, char **endp,
 				unsigned int base)
@@ -164,6 +167,25 @@ unsigned long long simple_strtoull(const char *cp, char **endp,
 		*endp = (char *) cp;
 
 	return result;
+}
+
+long trailing_strtoln(const char *str, const char *end)
+{
+	const char *p;
+
+	if (!end)
+		end = str + strlen(str);
+	for (p = end - 1; p > str; p--) {
+		if (!isdigit(*p))
+			return simple_strtoul(p + 1, NULL, 10);
+	}
+
+	return -1;
+}
+
+long trailing_strtol(const char *str)
+{
+	return trailing_strtoln(str, NULL);
 }
 
 /* we use this so that we can do without the ctype library */
@@ -843,16 +865,32 @@ int sprintf(char *buf, const char *fmt, ...)
 }
 
 static void panic_finish(void) __attribute__ ((noreturn));
-
+extern struct pt_regs regs_sav;
+int panic_cnt = 0;
 static void panic_finish(void)
 {
 	putc('\n');
 #if defined(CONFIG_PANIC_HANG)
 	hang();
 #else
+
+	if (!panic_cnt) {
+		panic_cnt++;
+
+		/* write log first */
+		write_log_last();
+	} else {
+		while (1) {
+			show_regs(&regs_sav);
+			mdelay(1000);
+			mdelay(1000);
+			mdelay(1000);
+		}
+	}
 	udelay(100000);	/* allow messages to go out */
 	do_reset(NULL, 0, 0, NULL);
 #endif
+	printf("all panic messages have gone out \n");
 	while (1)
 		;
 }

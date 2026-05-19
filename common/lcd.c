@@ -22,11 +22,13 @@
 #include <asm/io.h>
 #include <asm/unaligned.h>
 #include <video_font.h>
+#include <logo_bin.h>
+#include "loader_common.h"
 
 #ifdef CONFIG_LCD_LOGO
 #include <bmp_logo.h>
 #include <bmp_logo_data.h>
-#if (CONSOLE_COLOR_WHITE >= BMP_LOGO_OFFSET) && (LCD_BPP != LCD_COLOR16)
+#if (CONSOLE_COLOR_WHITE >= BMP_LOGO_OFFSET)
 #error Default Color Map overlaps with Logo Color Map
 #endif
 #endif
@@ -39,24 +41,54 @@
 #define CONFIG_LCD_ALIGNMENT PAGE_SIZE
 #endif
 
-#if (LCD_BPP != LCD_COLOR8) && (LCD_BPP != LCD_COLOR16) && \
-	(LCD_BPP != LCD_COLOR32)
-#error Unsupported LCD BPP.
+#define RGB565_TO_INT16(rgb)  (rgb.blue >> 3 | rgb.green >> 2 << 5 | rgb.red >> 3 << 11)
+#define PIXEL8_TO_INT16(index, table) 	(table[*index])
+#define PIXEL16_TO_INT16(index, table)  (RGB565_TO_INT16(PIXEL8_TO_INT16(index, table)))
+#define RGB16_TO_INT16(rgb)   (*rgb)
+#define RGB24_TO_INT32(rgb)   (rgb->b | rgb->g << 8 | rgb->r << 16 | 0xff << 24)
+#define RGB32_TO_INT32(rgb)   (rgb->b | rgb->g << 8 | rgb->r << 16 | rgb->a << 24)
+
+#define BMP_TO_FB(dst, bits0, from, bits1, format, ...) \
+do { \
+	int i, j; \
+	dst = (bits0 *)fb; \
+	from = (bits1 *)bmap; \
+	for (i = 0; i < height; ++i) { \
+		for (j = 0; j < width; j++) { \
+			*dst = format(from, ##__VA_ARGS__); \
+			from++; \
+			dst++; \
+		} \
+		from += bmp_width; \
+		dst -= fb_width; \
+	} \
+} while(0)
+
+#ifdef CONFIG_SC2703_LCD_POWERON
+extern void lcd_use_sc2703l_to_power_on();
 #endif
 
 DECLARE_GLOBAL_DATA_PTR;
 
 static int lcd_init(void *lcdbase);
 static void lcd_logo(void);
-static void lcd_setfgcolor(int color);
+void lcd_setfgcolor(int color);
 static void lcd_setbgcolor(int color);
+#ifdef CONFIG_FB_SWDISPC
+extern void lcd_refresh(void *base);
+#endif
 
-static int lcd_color_fg;
-static int lcd_color_bg;
+int fg_color, bg_color;
 int lcd_line_length;
 char lcd_is_enabled = 0;
 static void *lcd_base;			/* Start of framebuffer memory	*/
 static char lcd_flush_dcache;	/* 1 to flush dcache after each lcd update */
+
+static uint16_t colormap[256];
+__weak vidinfo_t panel_info = {
+	.vl_bpix = 8,
+	.cmap = colormap,
+};
 
 /* Flush LCD activity to the caches */
 void lcd_sync(void)
@@ -66,12 +98,13 @@ void lcd_sync(void)
 	 * architectures do not actually implement it. Is there a way to find
 	 * out whether it exists? For now, ARM is safe.
 	 */
-#if defined(CONFIG_ARM) && !defined(CONFIG_SYS_DCACHE_OFF)
+#if (defined(CONFIG_ARM) || defined(CONFIG_X86)) && !defined(CONFIG_SYS_DCACHE_OFF)
 	int line_length;
+	lcd_get_size(&line_length);
 
 	if (lcd_flush_dcache)
-		flush_dcache_range((u32)lcd_base,
-			(u32)(lcd_base + lcd_get_size(&line_length)));
+		flush_dcache_range(lcd_base,
+			(lcd_base + line_length * panel_info.vl_row));
 #elif defined(CONFIG_SANDBOX) && defined(CONFIG_VIDEO_SANDBOX_SDL)
 	static ulong last_sync;
 
@@ -80,6 +113,11 @@ void lcd_sync(void)
 		last_sync = get_timer(0);
 	}
 #endif
+
+#ifdef CONFIG_FB_SWDISPC
+	lcd_refresh(lcd_base);
+#endif
+
 }
 
 void lcd_set_flush_dcache(int flush)
@@ -139,14 +177,30 @@ static void test_pattern(void)
  */
 __weak int lcd_get_size(int *line_length)
 {
-	*line_length = (panel_info.vl_col * NBITS(panel_info.vl_bpix)) / 8;
-	return *line_length * panel_info.vl_row;
+	int bpp = panel_info.vl_bpix >> 3;
+
+	/* DPU support ARGB8888(4Byte) and RGB565(2Byte) */
+	*line_length = (bpp > 2 ? 4 : 2) * panel_info.vl_col;
+	return panel_info.vl_col * panel_info.vl_row * bpp;
 }
+
+/* dummy function */
+__weak void lcd_setcolreg(ushort regno, ushort red, ushort green, ushort blue) {}
 
 int drv_lcd_init(void)
 {
 	struct stdio_dev lcddev;
 	int rc;
+
+	/* if lcd is enabled, no need to init it again*/
+	if (lcd_is_enabled) {
+		splash_get_bpix(LOGO_PART);
+ 		return 0;
+	}
+
+#ifdef CONFIG_SC2703_LCD_POWERON
+	lcd_use_sc2703l_to_power_on();
+#endif
 
 	lcd_base = map_sysmem(gd->fb_base, 0);
 
@@ -172,6 +226,9 @@ void lcd_clear(void)
 	char *s;
 	ulong addr;
 	static int do_splash = 1;
+	u32 *ppix = lcd_base;
+	u32 i;
+
 #if LCD_BPP == LCD_COLOR8
 	/* Setting the palette */
 	lcd_setcolreg(CONSOLE_COLOR_BLACK, 0, 0, 0);
@@ -186,30 +243,25 @@ void lcd_clear(void)
 #endif
 
 #ifndef CONFIG_SYS_WHITE_ON_BLACK
-	lcd_setfgcolor(CONSOLE_COLOR_BLACK);
-	lcd_setbgcolor(CONSOLE_COLOR_WHITE);
-	bg_color = CONSOLE_COLOR_WHITE;
+	lcd_setfgcolor(CONSOLE_COLOR_BLACK2);
+	lcd_setbgcolor(CONSOLE_COLOR_WHITE2);
+	bg_color = CONSOLE_COLOR_WHITE2;
 #else
-	lcd_setfgcolor(CONSOLE_COLOR_WHITE);
-	lcd_setbgcolor(CONSOLE_COLOR_BLACK);
-	bg_color = CONSOLE_COLOR_BLACK;
+	lcd_setfgcolor(CONSOLE_COLOR_WHITE2);
+	lcd_setbgcolor(CONSOLE_COLOR_BLACK2);
+	bg_color = CONSOLE_COLOR_BLACK2;
 #endif	/* CONFIG_SYS_WHITE_ON_BLACK */
 
 #ifdef	LCD_TEST_PATTERN
 	test_pattern();
 #else
 	/* set framebuffer to background color */
-#if (LCD_BPP != LCD_COLOR32)
-	memset((char *)lcd_base, bg_color, lcd_line_length * panel_info.vl_row);
-#else
-	u32 *ppix = lcd_base;
-	u32 i;
-	for (i = 0;
-	   i < (lcd_line_length * panel_info.vl_row)/NBYTES(panel_info.vl_bpix);
-	   i++) {
-		*ppix++ = bg_color;
+	if (panel_info.vl_bpix <= 16)
+		memset((char *)lcd_base, bg_color, lcd_line_length * panel_info.vl_row);
+	else {
+		for (i = 0; i < panel_info.vl_col * panel_info.vl_row; i++)
+			*ppix++ = bg_color;
 	}
-#endif
 #endif
 	/* setup text-console */
 	debug("[LCD] setting up console...\n");
@@ -217,27 +269,6 @@ void lcd_clear(void)
 			 panel_info.vl_col,
 			 panel_info.vl_row,
 			 panel_info.vl_rot);
-	/* Paint the logo and retrieve LCD base address */
-	debug("[LCD] Drawing the logo...\n");
-	if (do_splash) {
-		s = getenv("splashimage");
-		if (s) {
-			do_splash = 0;
-			addr = simple_strtoul(s, NULL, 16);
-			if (lcd_splash(addr) == 0) {
-				lcd_sync();
-				return;
-			}
-		}
-	}
-
-	lcd_logo();
-#if defined(CONFIG_LCD_LOGO) && !defined(CONFIG_LCD_INFO_BELOW_LOGO)
-	addr = (ulong)lcd_base + BMP_LOGO_HEIGHT * lcd_line_length;
-	lcd_init_console((void *)addr, panel_info.vl_row,
-			 panel_info.vl_col, panel_info.vl_rot);
-#endif
-	lcd_sync();
 }
 
 static int do_lcd_clear(cmd_tbl_t *cmdtp, int flag, int argc,
@@ -250,8 +281,10 @@ U_BOOT_CMD(cls,	1, 1, do_lcd_clear, "clear screen", "");
 
 static int lcd_init(void *lcdbase)
 {
-	debug("[LCD] Initializing LCD frambuffer at %p\n", lcdbase);
+	//lcdbase will be probed from dts in lcd_ctrl_init, the value here is not correct
 	lcd_ctrl_init(lcdbase);
+	/* Get logo bits/pixel, initialize panel_info.vl_bpix */
+	splash_get_bpix(LOGO_PART);
 
 	/*
 	 * lcd_ctrl_init() of some drivers (i.e. bcm2835 on rpi) ignores
@@ -267,7 +300,6 @@ static int lcd_init(void *lcdbase)
 	lcd_get_size(&lcd_line_length);
 	lcd_is_enabled = 1;
 	lcd_clear();
-	lcd_enable();
 
 	/* Initialize the console */
 	lcd_set_col(0);
@@ -293,9 +325,10 @@ ulong lcd_setmem(ulong addr)
 	int line_length;
 
 	debug("LCD panel info: %d x %d, %d bit/pix\n", panel_info.vl_col,
-		panel_info.vl_row, NBITS(panel_info.vl_bpix));
+		panel_info.vl_row, panel_info.vl_bpix);
 
-	size = lcd_get_size(&line_length);
+	lcd_get_size(&line_length);
+	size = line_length * panel_info.vl_row;
 
 	/* Round up to nearest full page, or MMU section if defined */
 	size = ALIGN(size, CONFIG_LCD_ALIGNMENT);
@@ -310,24 +343,29 @@ ulong lcd_setmem(ulong addr)
 	return addr;
 }
 
-static void lcd_setfgcolor(int color)
+void lcd_setfgcolor(int color)
 {
-	lcd_color_fg = color;
+	fg_color = color;
 }
 
 int lcd_getfgcolor(void)
 {
-	return lcd_color_fg;
+	return fg_color;
 }
 
 static void lcd_setbgcolor(int color)
 {
-	lcd_color_bg = color;
+	bg_color = color;
 }
 
 int lcd_getbgcolor(void)
 {
-	return lcd_color_bg;
+	return bg_color;
+}
+
+int lcd_getbpix(void)
+{
+	return panel_info.vl_bpix;
 }
 
 #ifdef CONFIG_LCD_LOGO
@@ -344,8 +382,9 @@ void lcd_logo_plot(int x, int y)
 {
 	ushort i, j;
 	uchar *bmap = &bmp_logo_bitmap[0];
-	unsigned bpix = NBITS(panel_info.vl_bpix);
-	uchar *fb = (uchar *)(lcd_base + y * lcd_line_length + x * bpix / 8);
+	unsigned bpix = panel_info.vl_bpix;
+	uchar *fb = (uchar *)(lcd_base + y * lcd_line_length +
+				x * lcd_line_length / panel_info.vl_col);
 	ushort *fb16;
 
 	debug("Logo: width %d  height %d  colors %d\n",
@@ -540,13 +579,11 @@ __weak void fb_put_byte(uchar **fb, uchar **from)
 	*(*fb)++ = *(*from)++;
 }
 
-#if defined(CONFIG_BMP_16BPP)
 __weak void fb_put_word(uchar **fb, uchar **from)
 {
 	*(*fb)++ = *(*from)++;
 	*(*fb)++ = *(*from)++;
 }
-#endif /* CONFIG_BMP_16BPP */
 
 __weak void lcd_set_cmap(struct bmp_image *bmp, unsigned colors)
 {
@@ -569,16 +606,15 @@ __weak void lcd_set_cmap(struct bmp_image *bmp, unsigned colors)
 
 int lcd_display_bitmap(ulong bmp_image, int x, int y)
 {
-	ushort *cmap_base = NULL;
-	ushort i, j;
-	uchar *fb;
+	u8 bmp_bpix;
+	u16 width, height, bmp_width, fb_width, hdr_size;
+	u32 colors;
+	u8 *fb, *bmap, *bmap8;
+	u16 *fb16, *bmap16, *cmap_base = NULL;
+	u32 *fb32;
+	rgb24_t *bmap24;
+	rgb32_t *bmap32;
 	struct bmp_image *bmp = (struct bmp_image *)map_sysmem(bmp_image, 0);
-	uchar *bmap;
-	ushort padded_width;
-	unsigned long width, height, byte_width;
-	unsigned long pwidth = panel_info.vl_col;
-	unsigned colors, bpix, bmp_bpix;
-	int hdr_size;
 	struct bmp_color_table_entry *palette = bmp->color_table;
 
 	if (!bmp || !(bmp->header.signature[0] == 'B' &&
@@ -594,139 +630,66 @@ int lcd_display_bitmap(ulong bmp_image, int x, int y)
 	hdr_size = get_unaligned_le16(&bmp->header.size);
 	debug("hdr_size=%d, bmp_bpix=%d\n", hdr_size, bmp_bpix);
 
-	colors = 1 << bmp_bpix;
-
-	bpix = NBITS(panel_info.vl_bpix);
-
-	if (bpix != 1 && bpix != 8 && bpix != 16 && bpix != 32) {
-		printf ("Error: %d bit/pixel mode, but BMP has %d bit/pixel\n",
-			bpix, bmp_bpix);
-
-		return 1;
-	}
-
 	/*
 	 * We support displaying 8bpp BMPs on 16bpp LCDs
 	 * and displaying 24bpp BMPs on 32bpp LCDs
 	 * */
-	if (bpix != bmp_bpix &&
-	    !(bmp_bpix == 8 && bpix == 16) &&
-	    !(bmp_bpix == 24 && bpix == 32)) {
-		printf ("Error: %d bit/pixel mode, but BMP has %d bit/pixel\n",
-			bpix, get_unaligned_le16(&bmp->header.bit_count));
+	if (bmp_bpix != 8 && bmp_bpix != 16 && bmp_bpix != 24 && bmp_bpix != 32) {
+		printf ("Error: BMP %d bit/pixel mode not support!\n", bmp_bpix);
+
 		return 1;
 	}
 
-	debug("Display-bmp: %d x %d  with %d colors, display %d\n",
-	      (int)width, (int)height, (int)colors, 1 << bpix);
+	colors = 1 << bmp_bpix;
+	debug("Display-bmp: %d x %d  with %d colors, bpix: %d\n",
+	      width, height, colors, bmp_bpix);
 
 	if (bmp_bpix == 8)
 		lcd_set_cmap(bmp, colors);
 
-	padded_width = (width & 0x3 ? (width & ~0x3) + 4 : width);
-
 #ifdef CONFIG_SPLASH_SCREEN_ALIGN
-	splash_align_axis(&x, pwidth, width);
+	splash_align_axis(&x, panel_info.vl_col, width);
 	splash_align_axis(&y, panel_info.vl_row, height);
 #endif /* CONFIG_SPLASH_SCREEN_ALIGN */
 
-	if ((x + width) > pwidth)
-		width = pwidth - x;
+	if ((x + width) > panel_info.vl_col)
+		width = panel_info.vl_col - x;
 	if ((y + height) > panel_info.vl_row)
 		height = panel_info.vl_row - y;
 
 	bmap = (uchar *)bmp + get_unaligned_le32(&bmp->header.data_offset);
-	fb   = (uchar *)(lcd_base +
-		(y + height - 1) * lcd_line_length + x * bpix / 8);
+	fb   = (uchar *)(lcd_base + (y + height - 1) * lcd_line_length +
+			x * (lcd_line_length / panel_info.vl_col));
+
+	bmp_width = (width & 0x3 ? (width & ~0x3) + 4 : width) - width;
+	fb_width = lcd_line_length / (bmp_bpix > 16 ? 4 : 2) + width;
 
 	switch (bmp_bpix) {
 	case 1:
-	case 8: {
+	case 8:
 		cmap_base = configuration_get_cmap();
 #ifdef CONFIG_LCD_BMP_RLE8
 		u32 compression = get_unaligned_le32(&bmp->header.compression);
 		debug("compressed %d %d\n", compression, BMP_BI_RLE8);
 		if (compression == BMP_BI_RLE8) {
-			if (bpix != 16) {
-				/* TODO implement render code for bpix != 16 */
-				printf("Error: only support 16 bpix");
-				return 1;
-			}
 			lcd_display_rle8_bitmap(bmp, cmap_base, fb, x, y);
 			break;
 		}
 #endif
-
-		if (bpix != 16)
-			byte_width = width;
+		if (cmap_base)
+			BMP_TO_FB(fb16, u16, bmap8, u8, PIXEL8_TO_INT16, cmap_base);
 		else
-			byte_width = width * 2;
-
-		for (i = 0; i < height; ++i) {
-			WATCHDOG_RESET();
-			for (j = 0; j < width; j++) {
-				if (bpix != 16) {
-					fb_put_byte(&fb, &bmap);
-				} else {
-					struct bmp_color_table_entry *entry;
-					uint val;
-
-					if (cmap_base) {
-						val = cmap_base[*bmap];
-					} else {
-						entry = &palette[*bmap];
-						val = entry->blue >> 3 |
-							entry->green >> 2 << 5 |
-							entry->red >> 3 << 11;
-					}
-					*(uint16_t *)fb = val;
-					bmap++;
-					fb += sizeof(uint16_t) / sizeof(*fb);
-				}
-			}
-			bmap += (padded_width - width);
-			fb -= byte_width + lcd_line_length;
-		}
+			BMP_TO_FB(fb16, u16, bmap8, u8, PIXEL16_TO_INT16, palette);
 		break;
-	}
-#if defined(CONFIG_BMP_16BPP)
 	case 16:
-		for (i = 0; i < height; ++i) {
-			WATCHDOG_RESET();
-			for (j = 0; j < width; j++)
-				fb_put_word(&fb, &bmap);
-
-			bmap += (padded_width - width) * 2;
-			fb -= width * 2 + lcd_line_length;
-		}
+		BMP_TO_FB(fb16, u16, bmap16, u16, RGB16_TO_INT16);
 		break;
-#endif /* CONFIG_BMP_16BPP */
-#if defined(CONFIG_BMP_24BMP)
 	case 24:
-		for (i = 0; i < height; ++i) {
-			for (j = 0; j < width; j++) {
-				*(fb++) = *(bmap++);
-				*(fb++) = *(bmap++);
-				*(fb++) = *(bmap++);
-				*(fb++) = 0;
-			}
-			fb -= lcd_line_length + width * (bpix / 8);
-		}
+		BMP_TO_FB(fb32, u32, bmap24, rgb24_t, RGB24_TO_INT32);
 		break;
-#endif /* CONFIG_BMP_24BMP */
-#if defined(CONFIG_BMP_32BPP)
 	case 32:
-		for (i = 0; i < height; ++i) {
-			for (j = 0; j < width; j++) {
-				*(fb++) = *(bmap++);
-				*(fb++) = *(bmap++);
-				*(fb++) = *(bmap++);
-				*(fb++) = *(bmap++);
-			}
-			fb -= lcd_line_length + width * (bpix / 8);
-		}
+		BMP_TO_FB(fb32, u32, bmap32, rgb32_t, RGB32_TO_INT32);
 		break;
-#endif /* CONFIG_BMP_32BPP */
 	default:
 		break;
 	};

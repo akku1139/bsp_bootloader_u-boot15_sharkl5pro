@@ -127,3 +127,9 @@ clear_loop:
 #endif /* !CONFIG_SPL_BUILD */
 
 ENDPROC(_main)
+
+ENTRY(platform_debug_enable)
+	mrs x0, DBGAUTHSTATUS_EL1
+	dsb sy
+	ret
+ENDPROC(platform_debug_enable)

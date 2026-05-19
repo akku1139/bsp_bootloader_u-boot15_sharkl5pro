@@ -124,11 +124,11 @@ static int validate_gpt_header(gpt_header *gpt_h, lbaint_t lba,
 		       le64_to_cpu(gpt_h->last_usable_lba), lastlba);
 		return -1;
 	}
-
+	/*
 	debug("GPT: first_usable_lba: %llX last_usable_lba: %llX last lba: "
 	      LBAF "\n", le64_to_cpu(gpt_h->first_usable_lba),
 	      le64_to_cpu(gpt_h->last_usable_lba), lastlba);
-
+	*/
 	return 0;
 }
 
@@ -162,7 +162,7 @@ static void prepare_backup_gpt_header(gpt_header *gpt_h)
 	gpt_h->my_lba = gpt_h->alternate_lba;
 	gpt_h->alternate_lba = cpu_to_le64(val);
 	gpt_h->partition_entry_lba =
-			cpu_to_le64(le64_to_cpu(gpt_h->last_usable_lba) + 1);
+			cpu_to_le64(le64_to_cpu(gpt_h->my_lba) - 32);
 	gpt_h->header_crc32 = 0;
 
 	calc_crc32 = efi_crc32((const unsigned char *)gpt_h,
@@ -309,7 +309,74 @@ int get_partition_info_efi_by_name(block_dev_desc_t *dev_desc,
 	}
 	return -2;
 }
+int get_partition_info_by_name_efi(block_dev_desc_t * dev_desc, uchar *partition_name, disk_partition_t *info)
+{
 
+	if (!dev_desc || !info || !partition_name) {
+		printf("%s: Invalid Argument(s)\n", __func__);
+		return -1;
+	}
+
+	ALLOC_CACHE_ALIGN_BUFFER_PAD(gpt_header, gpt_head, 1, dev_desc->blksz);
+	gpt_entry *pgpt_pte = NULL;
+	int ret = -1;
+	unsigned int i,j,partition_nums = 0;
+	uchar disk_partition[PARTNAME_SZ];
+
+	/* This function validates AND fills in the GPT header and PTE */
+	if (is_gpt_valid(dev_desc, GPT_PRIMARY_PARTITION_TABLE_LBA,
+			gpt_head, &pgpt_pte) != 1) {
+		printf("%s: *** ERROR: Invalid Main GPT ***\n", __func__);
+		if (is_gpt_valid(dev_desc, (dev_desc->lba - 1),
+				 gpt_head, &pgpt_pte) != 1) {
+			printf("%s: *** ERROR: Invalid alternate GPT ***\n",
+			       __func__);
+			return -1;
+		} else {
+			/* Rewrite Primary GPT partition table with the value of Backup GPT */
+			write_primary_gpt_table(dev_desc, gpt_head, pgpt_pte);
+		}
+	}
+	/*Get the partition info*/
+	partition_nums=le32_to_cpu(gpt_head->num_partition_entries);
+	   for(i=0;i<partition_nums;i++)
+	{
+		for(j=0;j<PARTNAME_SZ;j++)
+	{
+		disk_partition[j]=pgpt_pte[i].partition_name[j]&0xFF;
+	}
+		if(0==strcmp(disk_partition,partition_name))
+	{
+	/* The ulong casting  limits the maximum disk size to 2 TB */
+	info->start = (ulong)le64_to_cpu(pgpt_pte[i].starting_lba);
+	/* The ending LBA is inclusive, to calculate size, add 1 to it */
+	info->size = (ulong)le64_to_cpu((pgpt_pte[i].ending_lba) + 1)
+		     - info->start;
+	info->blksz = dev_desc->blksz;
+	info->part_num = i;
+
+	sprintf((char *)info->name, "%s",print_efiname(&((pgpt_pte)[i])));
+	sprintf((char *)info->type, "U-Boot");
+
+#ifdef CONFIG_PARTITION_UUIDS
+	uuid_bin_to_str(pgpt_pte[i].unique_partition_guid.b, info->uuid,
+				UUID_STR_FORMAT_GUID);
+#endif
+
+	/*
+	debug("%s: start 0x" LBAF ", size 0x" LBAF ", name %s\n", __func__,
+	      info->start, info->size, info->name);
+	*/
+	ret =0;
+	break;
+	}
+}
+	/* Remember to free pte */
+	if(pgpt_pte!=NULL){
+	free(pgpt_pte);
+}
+	return ret;
+}
 int test_part_efi(block_dev_desc_t * dev_desc)
 {
 	ALLOC_CACHE_ALIGN_BUFFER_PAD(legacy_mbr, legacymbr, 1, dev_desc->blksz);
@@ -354,6 +421,53 @@ static int set_protective_mbr(block_dev_desc_t *dev_desc)
 	return 0;
 }
 
+int write_primary_gpt_table(block_dev_desc_t *dev_desc,
+		gpt_header *gpt_h, gpt_entry *gpt_e)
+{
+	const int pte_blk_cnt = BLOCK_CNT((gpt_h->num_partition_entries
+					   * sizeof(gpt_entry)), dev_desc);
+	u32 calc_crc32;
+	uint64_t val;
+
+	debug("max lba: %x\n", (u32) dev_desc->lba);
+	/* Setup the Protective MBR */
+	if (set_protective_mbr(dev_desc) < 0)
+		goto err;
+
+	/* recalculate the values for the Primary GPT Header */
+	val = le64_to_cpu(gpt_h->my_lba);
+	gpt_h->my_lba = gpt_h->alternate_lba;
+	gpt_h->alternate_lba = cpu_to_le64(val);
+	gpt_h->partition_entry_lba = 2;
+	gpt_h->header_crc32 = 0;
+	gpt_h->partition_entry_array_crc32 = 0;
+
+	/* Generate CRC for the Primary GPT Header */
+	calc_crc32 = efi_crc32((const unsigned char *)gpt_e,
+			      le32_to_cpu(gpt_h->num_partition_entries) *
+			      le32_to_cpu(gpt_h->sizeof_partition_entry));
+	gpt_h->partition_entry_array_crc32 = cpu_to_le32(calc_crc32);
+
+	calc_crc32 = efi_crc32((const unsigned char *)gpt_h,
+			      le32_to_cpu(gpt_h->header_size));
+	gpt_h->header_crc32 = cpu_to_le32(calc_crc32);
+
+	/* Write the First GPT to the block right after the Legacy MBR */
+	if (dev_desc->block_write(dev_desc->dev, 1, 1, gpt_h) != 1)
+		goto err;
+
+	if (dev_desc->block_write(dev_desc->dev, 2, pte_blk_cnt, gpt_e)
+	    != pte_blk_cnt)
+		goto err;
+
+	debug("Primary GPT successfully written to block device!\n");
+	return 0;
+
+ err:
+	printf("** Can't write to device %d **\n", dev_desc->dev);
+	return -1;
+}
+
 int write_gpt_table(block_dev_desc_t *dev_desc,
 		gpt_header *gpt_h, gpt_entry *gpt_e)
 {
@@ -387,9 +501,8 @@ int write_gpt_table(block_dev_desc_t *dev_desc,
 	prepare_backup_gpt_header(gpt_h);
 
 	if (dev_desc->block_write(dev_desc->dev,
-				  (lbaint_t)le64_to_cpu(gpt_h->last_usable_lba)
-				  + 1,
-				  pte_blk_cnt, gpt_e) != pte_blk_cnt)
+					  (lbaint_t)le64_to_cpu(gpt_h->partition_entry_lba),
+					  pte_blk_cnt, gpt_e) != pte_blk_cnt)
 		goto err;
 
 	if (dev_desc->block_write(dev_desc->dev,
@@ -452,7 +565,7 @@ int gpt_fill_pte(gpt_header *gpt_h, gpt_entry *gpt_e,
 		str_uuid = partitions[i].uuid;
 		bin_uuid = gpt_e[i].unique_partition_guid.b;
 
-		if (uuid_str_to_bin(str_uuid, bin_uuid, UUID_STR_FORMAT_STD)) {
+		if (uuid_str_to_bin(str_uuid, bin_uuid, UUID_STR_FORMAT_GUID)) {
 			printf("Partition no. %d: invalid guid: %s\n",
 				i, str_uuid);
 			return -1;
@@ -493,7 +606,7 @@ int gpt_fill_header(block_dev_desc_t *dev_desc, gpt_header *gpt_h,
 	gpt_h->my_lba = cpu_to_le64(1);
 	gpt_h->alternate_lba = cpu_to_le64(dev_desc->lba - 1);
 	gpt_h->first_usable_lba = cpu_to_le64(34);
-	gpt_h->last_usable_lba = cpu_to_le64(dev_desc->lba - 34);
+	gpt_h->last_usable_lba = cpu_to_le64(dev_desc->lba - 4097);
 	gpt_h->partition_entry_lba = cpu_to_le64(2);
 	gpt_h->num_partition_entries = cpu_to_le32(GPT_ENTRY_NUMBERS);
 	gpt_h->sizeof_partition_entry = cpu_to_le32(sizeof(gpt_entry));
@@ -575,7 +688,9 @@ int write_mbr_and_gpt_partitions(block_dev_desc_t *dev_desc, void *buf)
 	gpt_entry *gpt_e;
 	int gpt_e_blk_cnt;
 	lbaint_t lba;
-	int cnt;
+	int cnt, i;
+	uchar dpart_name[36] = {0};
+	u32 calc_crc32;
 
 	if (is_valid_gpt_buf(dev_desc, buf))
 		return -1;
@@ -590,6 +705,42 @@ int write_mbr_and_gpt_partitions(block_dev_desc_t *dev_desc, void *buf)
 	gpt_e_blk_cnt = BLOCK_CNT((le32_to_cpu(gpt_h->num_partition_entries) *
 				   le32_to_cpu(gpt_h->sizeof_partition_entry)),
 				  dev_desc);
+
+	gpt_h->alternate_lba = cpu_to_le64(dev_desc->lba - 1);
+	gpt_h->last_usable_lba = cpu_to_le64(dev_desc->lba - 4097);
+
+	/*Resize userdata end-lba*/
+	while (gpt_e->starting_lba != 0) {
+		for (i = 0; i < strlen("userdata"); i++) {
+			dpart_name[i] = (efi_char16_t)gpt_e->partition_name[i];
+		}
+
+		if (!strcmp(dpart_name, "userdata")) {
+			gpt_e->ending_lba = gpt_h->last_usable_lba;
+			break;
+		}
+		gpt_e += 1;
+		memset(dpart_name, 0, 36);
+	}
+
+	if (0 == gpt_e->starting_lba) {
+		errorf("GPT table is lack of userdata partition\n");
+		return 1;
+	}
+
+	gpt_e = buf + (le64_to_cpu(gpt_h->partition_entry_lba) *
+		       dev_desc->blksz);
+
+	/* Generate CRC for the Primary GPT Header */
+	calc_crc32 = efi_crc32((const unsigned char *)gpt_e,
+			      le32_to_cpu(gpt_h->num_partition_entries) *
+			      le32_to_cpu(gpt_h->sizeof_partition_entry));
+	gpt_h->partition_entry_array_crc32 = cpu_to_le32(calc_crc32);
+	gpt_h->header_crc32 = 0;
+
+	calc_crc32 = efi_crc32((const unsigned char *)gpt_h,
+			      le32_to_cpu(gpt_h->header_size));
+	gpt_h->header_crc32 = cpu_to_le32(calc_crc32);
 
 	/* write MBR */
 	lba = 0;	/* MBR is always at 0 */
@@ -747,11 +898,11 @@ static gpt_entry *alloc_read_gpt_entries(block_dev_desc_t * dev_desc,
 
 	count = le32_to_cpu(pgpt_head->num_partition_entries) *
 		le32_to_cpu(pgpt_head->sizeof_partition_entry);
-
+	/*
 	debug("%s: count = %u * %u = %zu\n", __func__,
 	      (u32) le32_to_cpu(pgpt_head->num_partition_entries),
 	      (u32) le32_to_cpu(pgpt_head->sizeof_partition_entry), count);
-
+	*/
 	/* Allocate memory for PTE, remember to FREE */
 	if (count != 0) {
 		pte = memalign(ARCH_DMA_MINALIGN,

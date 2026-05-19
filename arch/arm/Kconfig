@@ -817,6 +817,9 @@ config TARGET_STM32F429_DISCOVERY
 	bool "Support STM32F429 Discovery"
 	select CPU_V7M
 
+config ARCH_SPRD
+	bool "Spreadtrum"
+
 endchoice
 
 source "arch/arm/mach-at91/Kconfig"
@@ -984,6 +987,7 @@ source "board/work-microwave/work_92105/Kconfig"
 source "board/xaeniax/Kconfig"
 source "board/xilinx/zynqmp/Kconfig"
 source "board/zipitz2/Kconfig"
+source "board/spreadtrum/Kconfig"
 
 source "arch/arm/Kconfig.debug"
 

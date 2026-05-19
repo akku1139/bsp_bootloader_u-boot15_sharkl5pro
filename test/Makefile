@@ -9,3 +9,4 @@ obj-$(CONFIG_UNIT_TEST) += ut.o
 obj-$(CONFIG_SANDBOX) += command_ut.o
 obj-$(CONFIG_SANDBOX) += compression.o
 obj-$(CONFIG_UT_TIME) += time_ut.o
+obj-$(CONFIG_CMD_UBOOT_IT_FUNCTION_TEST) += IT_Uboot_Test/

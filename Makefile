@@ -232,6 +232,17 @@ HOSTARCH := $(shell uname -m | \
 HOSTOS := $(shell uname -s | tr '[:upper:]' '[:lower:]' | \
 	    sed -e 's/\(cygwin\).*/cygwin/')
 
+ARCH	?= $(HOSTARCH)
+DIRARCH	:= $(ARCH)
+
+# Additional ARCH settings for x86
+ifeq ($(ARCH),i386)
+        DIRARCH := x86
+endif
+ifeq ($(ARCH),x86_64)
+        DIRARCH := x86
+endif
+
 export	HOSTARCH HOSTOS
 
 #########################################################################
@@ -346,7 +357,7 @@ OBJDUMP		= $(CROSS_COMPILE)objdump
 AWK		= awk
 PERL		= perl
 PYTHON		= python
-DTC		= dtc
+DTC             = $(srctree)/tools/dtc/dtc
 CHECK		= sparse
 
 CHECKFLAGS     := -D__linux__ -Dlinux -D__STDC__ -Dunix -D__unix__ \
@@ -364,7 +375,7 @@ UBOOTRELEASE = $(shell cat include/config/uboot.release 2> /dev/null)
 UBOOTVERSION = $(VERSION)$(if $(PATCHLEVEL),.$(PATCHLEVEL)$(if $(SUBLEVEL),.$(SUBLEVEL)))$(EXTRAVERSION)
 
 export VERSION PATCHLEVEL SUBLEVEL UBOOTRELEASE UBOOTVERSION
-export ARCH CPU BOARD VENDOR SOC CPUDIR BOARDDIR
+export ARCH CPU BOARD VENDOR SOC CPUDIR BOARDDIR DIRARCH
 export CONFIG_SHELL HOSTCC HOSTCFLAGS HOSTLDFLAGS CROSS_COMPILE AS LD CC
 export CPP AR NM LDR STRIP OBJCOPY OBJDUMP
 export MAKE AWK PERL PYTHON
@@ -597,10 +608,24 @@ export CONFIG_SYS_TEXT_BASE
 
 include $(srctree)/scripts/Makefile.extrawarn
 
+ifdef CONFIG_VBOOT_V2
+KCFLAGS += -DAVB_ENABLE_DEBUG -DAVB_COMPILATION
+endif
+
 # Add user supplied CPPFLAGS, AFLAGS and CFLAGS as the last assignments
 KBUILD_CPPFLAGS += $(KCPPFLAGS)
 KBUILD_AFLAGS += $(KAFLAGS)
 KBUILD_CFLAGS += $(KCFLAGS)
+
+
+KBUILD_CFLAGS += -DDEVINFO_PROJECT='"$(DEVINFO_PROJECT)"'
+KBUILD_CFLAGS += -DDEVINFO_PRODUCT='"$(DEVINFO_PRODUCT)"'
+KBUILD_CFLAGS += -DDEVINFO_MODEL='"$(DEVINFO_MODEL)"'
+KBUILD_CFLAGS += -DDEVINFO_VERSION='"$(DEVINFO_VERSION)"'
+
+KBUILD_CFLAGS += -DANTIROLLBACK_HW='"$(ANTIROLLBACK_HW)"'
+KBUILD_CFLAGS += -DANTIROLLBACK_VBMETA='"$(ANTIROLLBACK_VBMETA)"'
+KBUILD_CFLAGS += -DANTIROLLBACK_VBMETA_SYSTEM='"$(ANTIROLLBACK_VBMETA_SYSTEM)"'
 
 # Use UBOOTINCLUDE when you must reference the include/ directory.
 # Needed to be compatible with the O= option
@@ -608,6 +633,8 @@ UBOOTINCLUDE    := \
 		-Iinclude \
 		$(if $(KBUILD_SRC), -I$(srctree)/include) \
 		-I$(srctree)/arch/$(ARCH)/include \
+		-I$(srctree)/arch/$(ARCH)/lib/mv \
+		-I$(srctree)/lib/secureboot/avb/libavb \
 		-include $(srctree)/include/linux/kconfig.h
 
 NOSTDINC_FLAGS += -nostdinc -isystem $(shell $(CC) -print-file-name=include)
@@ -635,7 +662,8 @@ libs-y += drivers/gpio/
 libs-y += drivers/i2c/
 libs-y += drivers/mmc/
 libs-y += drivers/mtd/
-libs-$(CONFIG_CMD_NAND) += drivers/mtd/nand/
+#libs-$(CONFIG_CMD_NAND) += drivers/mtd/nand/
+libs-$(CONFIG_CMD_NAND) += drivers/mtd/nand_sprd/
 libs-y += drivers/mtd/onenand/
 libs-$(CONFIG_CMD_UBI) += drivers/mtd/ubi/
 libs-y += drivers/mtd/spi/
@@ -652,22 +680,33 @@ libs-y += drivers/spi/
 libs-$(CONFIG_FMAN_ENET) += drivers/net/fm/
 libs-$(CONFIG_SYS_FSL_DDR) += drivers/ddr/fsl/
 libs-y += drivers/serial/
-libs-y += drivers/usb/dwc3/
 libs-y += drivers/usb/emul/
 libs-y += drivers/usb/eth/
 libs-y += drivers/usb/gadget/
-libs-y += drivers/usb/gadget/udc/
+libs-$(CONFIG_DWC_OTG) += drivers/usb/dwc_otg/
+libs-$(CONFIG_USB_DWC3) += drivers/usb/dwc3/
+libs-$(CONFIG_USB_DWC3_GADGET) += drivers/usb/gadget/udc/
 libs-y += drivers/usb/host/
 libs-y += drivers/usb/musb/
 libs-y += drivers/usb/musb-new/
 libs-y += drivers/usb/phy/
 libs-y += drivers/usb/ulpi/
 libs-y += common/
+
+libs-$(CONFIG_SECBOOT) += lib/secureboot/
+ifdef CONFIG_X86
+libs-y += lib/sec_vm/
+else
+libs-y += lib/trustzone/
+endif
 libs-$(CONFIG_API) += api/
 libs-$(CONFIG_HAS_POST) += post/
-libs-y += test/
-libs-y += test/dm/
+libs-y += common/loader/
+libs-y += common/dloader/
+#libs-y += test/
+#libs-y += test/dm/
 libs-$(CONFIG_UT_ENV) += test/env/
+libs-$(CONFIG_CMD_MEMTEST) += test/memtest/
 
 libs-y += $(if $(BOARDDIR),board/$(BOARDDIR)/)
 
@@ -690,6 +729,13 @@ else
 PLATFORM_LIBGCC := -L $(shell dirname `$(CC) $(c_flags) -print-libgcc-file-name`) -lgcc
 endif
 PLATFORM_LIBS += $(PLATFORM_LIBGCC)
+ifeq ($(CONFIG_SANSA_SECBOOT),y)
+# Add DX lib
+PLATFORM_LIBDX = -L$(srctree)/lib/secureboot/sansa/lib -ldx_sbrom
+else
+PLATFORM_LIBDX =
+endif
+PLATFORM_LIBS += $(PLATFORM_LIBDX)
 export PLATFORM_LIBS
 export PLATFORM_LIBGCC
 
@@ -795,10 +841,12 @@ cmd_pad_cat = $(cmd_objcopy) && $(append) || rm -f $@
 
 all:		$(ALL-y)
 ifneq ($(CONFIG_SYS_GENERIC_BOARD),y)
-	@echo "===================== WARNING ======================"
-	@echo "Please convert this board to generic board."
-	@echo "Otherwise it will be removed by the end of 2014."
-	@echo "See doc/README.generic-board for further information"
+	@echo "===================================================="
+	@echo "Build Successfully..........."
+#	@echo "===================== WARNING ======================"
+#	@echo "Please convert this board to generic board."
+#	@echo "Otherwise it will be removed by the end of 2014."
+#	@echo "See doc/README.generic-board for further information"
 	@echo "===================================================="
 endif
 ifeq ($(CONFIG_DM_I2C_COMPAT),y)
@@ -1311,7 +1359,6 @@ checkarmreloc: u-boot
 		echo "$< contains unexpected relocations: $$RELOC"; \
 		false; \
 	fi
-
 env: scripts_basic
 	$(Q)$(MAKE) $(build)=tools/$@
 

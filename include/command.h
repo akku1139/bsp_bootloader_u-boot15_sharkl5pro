@@ -45,6 +45,15 @@ struct cmd_tbl_s {
 
 typedef struct cmd_tbl_s	cmd_tbl_t;
 
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+struct cmd_tbl_s_driver {
+	char		*name;		/* Command Name			*/
+	int		(*cmd)(int, char * const []);
+	char		*help;		/* Help  message	(long)	*/
+};
+
+typedef struct cmd_tbl_s_driver	cmd_tbl_t_driver;
+#endif
 
 #if defined(CONFIG_CMD_RUN)
 extern int do_run(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]);
@@ -108,6 +117,18 @@ extern int common_diskboot(cmd_tbl_t *cmdtp, const char *intf, int argc,
 			   char *const argv[]);
 
 extern int do_reset(cmd_tbl_t *cmdtp, int flag, int argc, char * const argv[]);
+
+
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+void test_all_case(int flag, int argc, char * const argv[],
+                               int *repeatable, ulong *ticks);
+
+void cmd_process_driver(int flag, int argc, char * const argv[],
+                               int *repeatable, ulong *ticks);
+
+void list_all_case(int flag, int argc, char * const argv[],
+                               int *repeatable, ulong *ticks);
+#endif
 
 /*
  * Error codes that commands return to cmd_process(). We use the standard 0
@@ -176,6 +197,23 @@ int cmd_process(int flag, int argc, char * const argv[],
 
 #define U_BOOT_CMD(_name, _maxargs, _rep, _cmd, _usage, _help)		\
 	U_BOOT_CMD_COMPLETE(_name, _maxargs, _rep, _cmd, _usage, _help, NULL)
+
+
+/* uboot driver register*/
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+#define U_BOOT_CMD_MKENT_COMPLETE_DRIVER(_name, _cmd, _help)			\
+		{ #_name, _cmd, _CMD_HELP(_help)}
+
+#define U_BOOT_CMD_MKENT_DRIVER(_name, _cmd, _help)	\
+	U_BOOT_CMD_MKENT_COMPLETE_DRIVER(_name, _cmd, _help)
+
+#define U_BOOT_CMD_COMPLETE_DRIVER(_name, _cmd, _help) \
+        ll_entry_declare_driver(cmd_tbl_t_driver, _name, cmd) =                       \
+                U_BOOT_CMD_MKENT_COMPLETE_DRIVER(_name, _cmd, _help);
+
+#define U_BOOT_IT_TEST_REGISTER(_name, _cmd, _help)          \
+        U_BOOT_CMD_COMPLETE_DRIVER(_name, _cmd, _help)
+#endif
 
 #if defined(CONFIG_NEEDS_MANUAL_RELOC)
 void fixup_cmdtable(cmd_tbl_t *cmdtp, int size);

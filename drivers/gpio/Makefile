@@ -46,3 +46,17 @@ obj-$(CONFIG_LPC32XX_GPIO)	+= lpc32xx_gpio.o
 obj-$(CONFIG_STM32_GPIO)	+= stm32_gpio.o
 obj-$(CONFIG_ZYNQ_GPIO)		+= zynq_gpio.o
 obj-$(CONFIG_VYBRID_GPIO)	+= vybrid_gpio.o
+
+obj-$(CONFIG_SPRD_GPIO)		+= gpio.o gpio_phy.o eic.o
+obj-$(CONFIG_SPRD_GPIO_PLUS)	+= gpio_plus.o eic.o
+
+ifdef CONFIG_DM
+ifdef CONFIG_DM_GPIO
+obj-$(CONFIG_SPRD_GPIO)		+= sprd_gpio.o
+obj-$(CONFIG_SPRD_GPIO_PLUS)	+= sprd_gpio_plus.o
+obj-$(CONFIG_SPRD_EIC)		+= sprd_eic.o
+ifdef CONFIG_DM_PMIC
+obj-$(CONFIG_SPRD_PMIC_EIC)	+= sprd_pmic_eic.o
+endif
+endif
+endif

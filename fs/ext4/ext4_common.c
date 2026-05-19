@@ -64,6 +64,7 @@ void put_ext4(uint64_t off, void *buf, uint32_t size)
 	int log2blksz = fs->dev_desc->log2blksz;
 	ALLOC_CACHE_ALIGN_BUFFER(unsigned char, sec_buf, fs->dev_desc->blksz);
 
+	//printf("put_ext4() off is %llu,size is %d\n", off, size);
 	startblock = off >> log2blksz;
 	startblock += part_offset;
 	remainder = off & (uint64_t)(fs->dev_desc->blksz - 1);
@@ -896,7 +897,7 @@ long int ext4fs_get_new_blk_no(void)
 					goto fail;
 				goto success;
 			} else {
-				debug("no space left on block group %d\n", i);
+				//debug("no space left on block group %d\n", i);
 			}
 		}
 
@@ -920,7 +921,7 @@ restart:
 			goto fail;
 
 		if (bgd[bg_idx].free_blocks == 0) {
-			debug("block group %u is full. Skipping\n", bg_idx);
+			//debug("block group %u is full. Skipping\n", bg_idx);
 			fs->curr_blkno = fs->curr_blkno + blk_per_grp;
 			fs->curr_blkno--;
 			goto restart;
@@ -937,8 +938,8 @@ restart:
 
 		if (ext4fs_set_block_bmap(fs->curr_blkno, fs->blk_bmaps[bg_idx],
 				   bg_idx) != 0) {
-			debug("going for restart for the block no %ld %u\n",
-			      fs->curr_blkno, bg_idx);
+			//debug("going for restart for the block no %ld %u\n",
+			//      fs->curr_blkno, bg_idx);
 			goto restart;
 		}
 
@@ -1117,7 +1118,7 @@ static void alloc_single_indirect_block(struct ext2_inode *file_inode,
 			goto fail;
 		}
 		(*no_blks_reqd)++;
-		debug("SIPB %ld: %u\n", si_blockno, *total_remaining_blocks);
+		//debug("SIPB %ld: %u\n", si_blockno, *total_remaining_blocks);
 
 		status = ext4fs_devread((lbaint_t)si_blockno * fs->sect_perblk,
 					0, fs->blksz, (char *)si_buffer);
@@ -1132,8 +1133,8 @@ static void alloc_single_indirect_block(struct ext2_inode *file_inode,
 				goto fail;
 			}
 			*si_buffer = actual_block_no;
-			debug("SIAB %u: %u\n", *si_buffer,
-				*total_remaining_blocks);
+			/*debug("SIAB %u: %u\n", *si_buffer,
+				*total_remaining_blocks);*/
 
 			si_buffer++;
 			(*total_remaining_blocks)--;
@@ -1180,8 +1181,8 @@ static void alloc_double_indirect_block(struct ext2_inode *file_inode,
 
 		di_block_start_addr = di_parent_buffer;
 		(*no_blks_reqd)++;
-		debug("DIPB %ld: %u\n", di_blockno_parent,
-		      *total_remaining_blocks);
+		/*debug("DIPB %ld: %u\n", di_blockno_parent,
+		      *total_remaining_blocks);*/
 
 		status = ext4fs_devread((lbaint_t)di_blockno_parent *
 					fs->sect_perblk, 0,
@@ -1211,8 +1212,8 @@ static void alloc_double_indirect_block(struct ext2_inode *file_inode,
 			*di_parent_buffer = di_blockno_child;
 			di_parent_buffer++;
 			(*no_blks_reqd)++;
-			debug("DICB %ld: %u\n", di_blockno_child,
-			      *total_remaining_blocks);
+			/*debug("DICB %ld: %u\n", di_blockno_child,
+			      *total_remaining_blocks);*/
 
 			status = ext4fs_devread((lbaint_t)di_blockno_child *
 						fs->sect_perblk, 0,
@@ -1232,8 +1233,8 @@ static void alloc_double_indirect_block(struct ext2_inode *file_inode,
 					goto fail;
 				}
 				*di_child_buff = actual_block_no;
-				debug("DIAB %ld: %u\n", actual_block_no,
-				      *total_remaining_blocks);
+				/*debug("DIAB %ld: %u\n", actual_block_no,
+				      *total_remaining_blocks);*/
 
 				di_child_buff++;
 				(*total_remaining_blocks)--;
@@ -1289,8 +1290,8 @@ static void alloc_triple_indirect_block(struct ext2_inode *file_inode,
 
 		ti_gp_buff_start_addr = ti_gp_buff;
 		(*no_blks_reqd)++;
-		debug("TIGPB %ld: %u\n", ti_gp_blockno,
-		      *total_remaining_blocks);
+		/*debug("TIGPB %ld: %u\n", ti_gp_blockno,
+		      *total_remaining_blocks);*/
 
 		/* for each 4 byte grand parent entry create one more block */
 		for (i = 0; i < (fs->blksz / sizeof(int)); i++) {
@@ -1307,8 +1308,8 @@ static void alloc_triple_indirect_block(struct ext2_inode *file_inode,
 			*ti_gp_buff = ti_parent_blockno;
 			ti_gp_buff++;
 			(*no_blks_reqd)++;
-			debug("TIPB %ld: %u\n", ti_parent_blockno,
-			      *total_remaining_blocks);
+			/*debug("TIPB %ld: %u\n", ti_parent_blockno,
+			      *total_remaining_blocks);*/
 
 			/* for each 4 byte entry parent create one more block */
 			for (j = 0; j < (fs->blksz / sizeof(int)); j++) {
@@ -1325,8 +1326,8 @@ static void alloc_triple_indirect_block(struct ext2_inode *file_inode,
 				*ti_parent_buff = ti_child_blockno;
 				ti_parent_buff++;
 				(*no_blks_reqd)++;
-				debug("TICB %ld: %u\n", ti_parent_blockno,
-				      *total_remaining_blocks);
+				/*debug("TICB %ld: %u\n", ti_parent_blockno,
+				      *total_remaining_blocks);*/
 
 				/* fill actual datablocks for each child */
 				for (k = 0; k < (fs->blksz / sizeof(int));
@@ -1338,8 +1339,8 @@ static void alloc_triple_indirect_block(struct ext2_inode *file_inode,
 						goto fail;
 					}
 					*ti_child_buff = actual_block_no;
-					debug("TIAB %ld: %u\n", actual_block_no,
-					      *total_remaining_blocks);
+					/*debug("TIAB %ld: %u\n", actual_block_no,
+					      *total_remaining_blocks);*/
 
 					ti_child_buff++;
 					(*total_remaining_blocks)--;
@@ -1388,7 +1389,7 @@ void ext4fs_allocate_blocks(struct ext2_inode *file_inode,
 			return;
 		}
 		file_inode->b.blocks.dir_blocks[i] = direct_blockno;
-		debug("DB %ld: %u\n", direct_blockno, total_remaining_blocks);
+		//debug("DB %ld: %u\n", direct_blockno, total_remaining_blocks);
 
 		total_remaining_blocks--;
 	}
@@ -1456,8 +1457,8 @@ static int ext4fs_blockgroup
 			group / desc_per_blk;
 	blkoff = (group % desc_per_blk) * sizeof(struct ext2_block_group);
 
-	debug("ext4fs read %d group descriptor (blkno %ld blkoff %u)\n",
-	      group, blkno, blkoff);
+	//debug("ext4fs read %d group descriptor (blkno %ld blkoff %u)\n",
+	//      group, blkno, blkoff);
 
 	return ext4fs_devread((lbaint_t)blkno <<
 			      (LOG2_BLOCK_SIZE(data) - log2blksz),
@@ -1835,7 +1836,7 @@ long int read_allocated_block(struct ext2_inode *inode, int fileblock)
 		blknr = __le32_to_cpu(ext4fs_indir3_block
 				      [rblock % perblock_child]);
 	}
-	debug("read_allocated_block %ld\n", blknr);
+	//debug("read_allocated_block %ld\n", blknr);
 
 	return blknr;
 }
@@ -2011,6 +2012,10 @@ int ext4fs_iterate_dir(struct ext2fs_node *dir, char *name,
 					filename);
 			}
 			free(fdiro);
+		}
+		if (0 == dirent.direntlen) {
+			printf("WARNING!!inode(%d) direntlen==0\n", dirent.inode);
+			return 0;
 		}
 		fpos += __le16_to_cpu(dirent.direntlen);
 	}
@@ -2215,9 +2220,10 @@ int ext4fs_mount(unsigned part_length)
 	/* Read the superblock. */
 	status = ext4_read_superblock((char *)&data->sblock);
 
-	if (status == 0)
+	if (status == 0) {
+		printf("read superblock error\n");
 		goto fail;
-
+	}
 	/* Make sure this is an ext2 filesystem. */
 	if (__le16_to_cpu(data->sblock.magic) != EXT2_MAGIC)
 		goto fail;
@@ -2236,9 +2242,11 @@ int ext4fs_mount(unsigned part_length)
 	data->inode = &data->diropen.inode;
 
 	status = ext4fs_read_inode(data, 2, data->inode);
-	if (status == 0)
-		goto fail;
 
+	if (status == 0) {
+		printf("read inode error\n");
+		goto fail;
+	}
 	ext4fs_root = data;
 
 	return 1;

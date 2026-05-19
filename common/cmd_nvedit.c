@@ -928,6 +928,7 @@ NXTARG:		;
 		}
 		sprintf(buf, "%zX", (size_t)len);
 		setenv("filesize", buf);
+		free(ptr);
 
 		return 0;
 	}

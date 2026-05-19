@@ -7,26 +7,41 @@
 
 #include <common.h>
 #include <linux/compiler.h>
+#include <asm/u-boot-arm.h>
+#include <asm/io.h>
 
+#ifdef CONFIG_USE_IRQ
+typedef void (*tHandler) (void *int_num);
+static tHandler handlers[256];
+#endif
+
+struct pt_regs regs_sav;
 
 int interrupt_init(void)
 {
+#ifdef CONFIG_USE_IRQ
+	memset(handlers,0,sizeof(handlers));
+#endif
 	return 0;
 }
 
 void enable_interrupts(void)
 {
+	asm("msr daifclr,#0x3\n");
 	return;
 }
 
 int disable_interrupts(void)
 {
+	asm("msr daifset,#0x3\n");
 	return 0;
 }
 
 void show_regs(struct pt_regs *regs)
 {
 	int i;
+
+	memcpy(&regs_sav, regs, sizeof(regs_sav));
 
 	printf("ELR:     %lx\n", regs->elr);
 	printf("LR:      %lx\n", regs->regs[30]);
@@ -85,7 +100,95 @@ void do_sync(struct pt_regs *pt_regs, unsigned int esr)
 	show_regs(pt_regs);
 	panic("Resetting CPU ...\n");
 }
+#ifdef CONFIG_USE_IRQ
+void gic_interrupt_enable (unsigned int interrupt, unsigned int enable)
+{
+#if defined(CONFIG_GICV3)
+	if (enable) {
+		uint32_t n = interrupt >> 5;
+		uint32_t bit = interrupt & ((1 << 5) - 1);
+		if(interrupt < 32){
+			writel(1 << interrupt,GICR_BASE+0x100+0x10000);
+			return;
+		}
+		writel(1 << bit, GICD_BASE + 0x100 + (n << 2));
+	}else {
+		uint32_t n = interrupt >> 5;
+		uint32_t bit = interrupt & ((1 << 5) - 1);
+		if(interrupt < 32){
+			writel(1 << interrupt,GICR_BASE+0x180+0x10000);
+			return;
+		}
+		writel(1 << bit,GICD_BASE+0x180);
+	}
+#endif
+}
 
+
+void default_handler (void *int_num)
+{
+	int num = (int)int_num;
+	printf("---irq %d trigger---\n",num);
+	gic_interrupt_enable(num, 0);
+}
+
+#if defined(CONFIG_GICV3)
+static inline uint64_t read_icc_iar0_el1(void) {
+	uint64_t v;
+	asm ("mrs %0, S3_0_c12_c8_0" : "=r" (v));
+	return v;
+}
+
+static inline uint64_t read_icc_iar1_el1(void) {
+	uint64_t v;
+	asm ("mrs %0, S3_0_c12_c12_0" : "=r" (v));
+	return v;
+}
+
+static inline void write_icc_eoir0_el1(uint64_t v) {
+	asm("msr S3_0_c12_c8_1, %0" : : "r" (v));
+}
+
+static inline void write_icc_eoir1_el1(uint64_t v) {
+	asm ("msr S3_0_c12_c12_1, %0" : : "r" (v));
+}
+
+volatile uint32_t irqn;
+void do_irq(struct pt_regs *pt_regs, unsigned int esr)
+{
+	irqn = read_icc_iar1_el1();
+	if(irqn < 1020 || irqn >=8192)
+	{
+		if(handlers[irqn]) {
+			handlers[irqn]((void *)irqn);
+		}else{
+			default_handler((void *)irqn);
+		}
+		write_icc_eoir1_el1(irqn);
+	}
+}
+
+volatile uint32_t fiqn;
+void do_fiq(struct pt_regs *pt_regs, unsigned int esr)
+{
+	fiqn = read_icc_iar1_el1();
+	if(fiqn < 1020 || fiqn >=8192)
+	{
+		if(handlers[fiqn]) {
+			handlers[fiqn]((void *)fiqn);
+		}else{
+			default_handler((void *)fiqn);
+		}
+		write_icc_eoir1_el1(fiqn);
+	}
+}
+#endif
+void irq_handler_register(int irq_num,tHandler func)
+{
+	handlers[irq_num] = func;
+}
+
+#else
 /*
  * do_irq handles the Irq exception.
  */
@@ -105,6 +208,7 @@ void do_fiq(struct pt_regs *pt_regs, unsigned int esr)
 	show_regs(pt_regs);
 	panic("Resetting CPU ...\n");
 }
+#endif
 
 /*
  * do_error handles the Error exception.

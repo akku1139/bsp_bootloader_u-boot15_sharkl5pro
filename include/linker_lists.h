@@ -152,6 +152,12 @@
 			__attribute__((unused,				\
 			section(".u_boot_list_2_"#_list"_2_"#_name)))
 
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+#define ll_entry_declare_driver(_type, _name, _list)				\
+	_type _u_boot_list_4_##_list##_2_##_name __aligned(4)		\
+			__attribute__((unused,				\
+			section(".u_boot_list_4_"#_list"_2_"#_name)))
+#endif
 /**
  * ll_entry_declare_list() - Declare a list of link-generated array entries
  * @_type:	Data type of each entry
@@ -173,6 +179,12 @@
 			__attribute__((unused,				\
 			section(".u_boot_list_2_"#_list"_2_"#_name)))
 
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+#define ll_entry_declare_list_driver(_type, _name, _list)			\
+	_type _u_boot_list_4_##_list##_2_##_name[] __aligned(4)		\
+			__attribute__((unused,				\
+			section(".u_boot_list_4_"#_list"_2_"#_name)))
+#endif
 /**
  * We need a 0-byte-size type for iterator symbols, and the compiler
  * does not allow defining objects of C type 'void'. Using an empty
@@ -204,6 +216,14 @@
 	(_type *)&start;						\
 })
 
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+#define ll_entry_start_driver(_type, _list)					\
+({									\
+	static char start[0] __aligned(4) __attribute__((unused,	\
+		section(".u_boot_list_4_"#_list"_1")));			\
+	(_type *)&start;						\
+})
+#endif
 /**
  * ll_entry_end() - Point after last entry of linker-generated array
  * @_type:	Data type of the entry
@@ -226,6 +246,15 @@
 		section(".u_boot_list_2_"#_list"_3")));			\
 	(_type *)&end;							\
 })
+
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+#define ll_entry_end_driver(_type, _list)					\
+({									\
+	static char end[0] __aligned(4) __attribute__((unused,	\
+		section(".u_boot_list_4_"#_list"_3")));			\
+	(_type *)&end;							\
+})
+#endif
 /**
  * ll_entry_count() - Return the number of elements in linker-generated array
  * @_type:	Data type of the entry
@@ -250,6 +279,15 @@
 		_ll_result;						\
 	})
 
+#ifdef CONFIG_CMD_UBOOT_IT_TEST
+#define ll_entry_count_driver(_type, _list)					\
+	({								\
+		_type *start = ll_entry_start_driver(_type, _list);		\
+		_type *end = ll_entry_end_driver(_type, _list);		\
+		unsigned int _ll_result = end - start;			\
+		_ll_result;						\
+	})
+#endif
 /**
  * ll_entry_get() - Retrieve entry from linker-generated array by name
  * @_type:	Data type of the entry

@@ -16,6 +16,44 @@
 
 static struct console_t cons;
 
+static u16 *dst16, *src16;
+static u32 *dst32, *src32;
+static int bpix = 32;
+extern int fg_color, bg_color;
+
+#define LCD_PUTC_XY0(dst, pixel) \
+do { \
+	int i, row; \
+	uchar bits; \
+	dst = (pixel *)pcons->fbbase + y * pcons->lcdsizex + x; \
+	for (row = 0; row < VIDEO_FONT_HEIGHT; row++) { \
+		bits = video_fontdata[c * VIDEO_FONT_HEIGHT + row]; \
+		for (i = 0; i < VIDEO_FONT_WIDTH; ++i) { \
+			*dst++ = (bits & 0x80) ? fg_color : bg_color; \
+			bits <<= 1; \
+		} \
+		dst += (pcons->lcdsizex - VIDEO_FONT_WIDTH); \
+	} \
+} while(0)
+
+#define CONSOLE_SETROW0(dst, pixel) \
+do { \
+	int i; \
+	dst = (pixel *)pcons->fbbase + row * VIDEO_FONT_HEIGHT * pcons->lcdsizex; \
+	for (i = 0; i < (VIDEO_FONT_HEIGHT * pcons->lcdsizex); i++) \
+		*dst++ = clr; \
+} while(0)
+
+#define CONSOLE_MOVEROW0(dst, src, pixel) \
+do { \
+	int i; \
+	dst = (pixel *)pcons->fbbase + rowdst * VIDEO_FONT_HEIGHT * pcons->lcdsizex; \
+	src = (pixel *)pcons->fbbase + rowsrc * VIDEO_FONT_HEIGHT * pcons->lcdsizex; \
+	for (i = 0; i < (VIDEO_FONT_HEIGHT * pcons->lcdsizex); i++) \
+		*dst++ = *src++; \
+} while(0)
+
+
 void lcd_set_col(short col)
 {
 	cons.curr_col = col;
@@ -37,6 +75,11 @@ int lcd_get_screen_rows(void)
 	return cons.rows;
 }
 
+int lcd_get_screen_cureent_row(void)
+{
+        return cons.curr_row;
+}
+
 int lcd_get_screen_columns(void)
 {
 	return cons.cols;
@@ -44,48 +87,27 @@ int lcd_get_screen_columns(void)
 
 static void lcd_putc_xy0(struct console_t *pcons, ushort x, ushort y, char c)
 {
-	int fg_color = lcd_getfgcolor();
-	int bg_color = lcd_getbgcolor();
-	int i, row;
-	fbptr_t *dst = (fbptr_t *)pcons->fbbase +
-				  y * pcons->lcdsizex +
-				  x;
-
-	for (row = 0; row < VIDEO_FONT_HEIGHT; row++) {
-		uchar bits = video_fontdata[c * VIDEO_FONT_HEIGHT + row];
-		for (i = 0; i < VIDEO_FONT_WIDTH; ++i) {
-			*dst++ = (bits & 0x80) ? fg_color : bg_color;
-			bits <<= 1;
-		}
-		dst += (pcons->lcdsizex - VIDEO_FONT_WIDTH);
-	}
+	if (bpix > 16)
+		LCD_PUTC_XY0(dst32, u32);
+	else
+		LCD_PUTC_XY0(dst16, u16);
 }
 
 static inline void console_setrow0(struct console_t *pcons, u32 row, int clr)
 {
-	int i;
-	fbptr_t *dst = (fbptr_t *)pcons->fbbase +
-				  row * VIDEO_FONT_HEIGHT *
-				  pcons->lcdsizex;
-
-	for (i = 0; i < (VIDEO_FONT_HEIGHT * pcons->lcdsizex); i++)
-		*dst++ = clr;
+	if (bpix > 16)
+		CONSOLE_SETROW0(dst32, u32);
+	else
+		CONSOLE_SETROW0(dst16, u16);
 }
 
 static inline void console_moverow0(struct console_t *pcons,
 				    u32 rowdst, u32 rowsrc)
 {
-	int i;
-	fbptr_t *dst = (fbptr_t *)pcons->fbbase +
-				  rowdst * VIDEO_FONT_HEIGHT *
-				  pcons->lcdsizex;
-
-	fbptr_t *src = (fbptr_t *)pcons->fbbase +
-				  rowsrc * VIDEO_FONT_HEIGHT *
-				  pcons->lcdsizex;
-
-	for (i = 0; i < (VIDEO_FONT_HEIGHT * pcons->lcdsizex); i++)
-		*dst++ = *src++;
+	if (bpix > 16)
+		CONSOLE_MOVEROW0(dst32, src32, u32);
+	else
+		CONSOLE_MOVEROW0(dst16, src16, u16);
 }
 
 static inline void console_back(void)
@@ -138,12 +160,16 @@ void __weak lcd_init_console_rot(struct console_t *pcons)
 
 void lcd_init_console(void *address, int vl_cols, int vl_rows, int vl_rot)
 {
+	bpix = lcd_getbpix();
+	fg_color = lcd_getfgcolor();
+	bg_color = lcd_getbgcolor();
+
 	memset(&cons, 0, sizeof(cons));
 	cons.fbbase = address;
 
 	cons.lcdsizex = vl_cols;
 	cons.lcdsizey = vl_rows;
-	cons.lcdrot = vl_rot;
+	cons.lcdrot = 1;
 
 	cons.fp_putc_xy = &lcd_putc_xy0;
 	cons.fp_console_moverow = &console_moverow0;

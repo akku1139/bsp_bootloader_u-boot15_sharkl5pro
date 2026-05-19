@@ -7,7 +7,7 @@
 
 extra-y	:= start.o
 
-obj-y	+= cache_v7.o
+obj-y	+= cache_v7.o cache_v7_asm.o
 
 obj-y	+= cpu.o cp15.o
 obj-y	+= syslib.o
@@ -54,3 +54,11 @@ obj-$(if $(filter stv0991,$(SOC)),y) += stv0991/
 obj-$(CONFIG_ARCH_SUNXI) += sunxi/
 obj-$(CONFIG_U8500) += u8500/
 obj-$(CONFIG_VF610) += vf610/
+obj-$(CONFIG_SC9630) += sc9630/
+obj-$(CONFIG_SC9833) += sc9833/
+obj-$(CONFIG_SOC_PIKE2) += pike2/
+obj-$(CONFIG_SOC_SHARKLE) += sharkle/
+obj-$(CONFIG_SOC_SHARKL3) += sharkl3/
+obj-$(CONFIG_SOC_SHARKL5) += sharkl5/
+obj-$(CONFIG_SOC_ORCA) += orca/
+obj-$(CONFIG_SOC_QOGIRL6) += qogirl6/

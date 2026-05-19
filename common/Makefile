@@ -35,6 +35,9 @@ obj-y += cmd_boot.o
 obj-$(CONFIG_CMD_BOOTM) += cmd_bootm.o bootm.o bootm_os.o
 obj-y += cmd_help.o
 obj-y += cmd_version.o
+obj-y += cmd_download.o
+obj-y += cmd_cboot.o
+obj-y += cmd_role.o
 
 # environment
 obj-y += env_attr.o
@@ -58,6 +61,7 @@ obj-$(CONFIG_ENV_IS_IN_UBI) += env_ubi.o
 obj-$(CONFIG_ENV_IS_NOWHERE) += env_nowhere.o
 
 # command
+obj-$(CONFIG_CMD_MEMTEST) += cmd_memtest.o
 obj-$(CONFIG_CMD_AES) += cmd_aes.o
 obj-$(CONFIG_CMD_AMBAPP) += cmd_ambapp.o
 obj-$(CONFIG_CMD_ARMFLASH) += cmd_armflash.o
@@ -138,8 +142,8 @@ obj-$(CONFIG_CMD_MISC) += cmd_misc.o
 obj-$(CONFIG_CMD_MMC) += cmd_mmc.o
 obj-$(CONFIG_CMD_MMC_SPI) += cmd_mmc_spi.o
 obj-$(CONFIG_MP) += cmd_mp.o
-obj-$(CONFIG_CMD_MTDPARTS) += cmd_mtdparts.o
-obj-$(CONFIG_CMD_NAND) += cmd_nand.o
+#obj-$(CONFIG_CMD_MTDPARTS) += cmd_mtdparts.o
+#obj-$(CONFIG_CMD_NAND) += cmd_nand.o
 obj-$(CONFIG_CMD_NET) += cmd_net.o
 obj-$(CONFIG_CMD_ONENAND) += cmd_onenand.o
 obj-$(CONFIG_CMD_OTP) += cmd_otp.o
@@ -173,6 +177,7 @@ obj-$(CONFIG_CMD_UBI) += cmd_ubi.o
 obj-$(CONFIG_CMD_UBIFS) += cmd_ubifs.o
 obj-$(CONFIG_CMD_UNIVERSE) += cmd_universe.o
 obj-$(CONFIG_CMD_UNZIP) += cmd_unzip.o
+obj-$(CONFIG_CMD_UBOOT_IT_TEST) += cmd_uboot_it_test.o command_uboot_it_test.o
 ifdef CONFIG_LZMA
 obj-$(CONFIG_CMD_LZMADEC) += cmd_lzmadec.o
 endif
@@ -211,6 +216,9 @@ obj-$(CONFIG_UPDATE_TFTP) += update.o
 obj-$(CONFIG_USB_KEYBOARD) += usb_kbd.o
 obj-$(CONFIG_CMD_DFU) += cmd_dfu.o
 obj-$(CONFIG_CMD_GPT) += cmd_gpt.o
+obj-$(CONFIG_SPRD_LOG) += sprd_log.o
+obj-$(CONFIG_DTS_MEM_LAYOUT) += sprd_fdt_uboot_dts.o
+obj-$(CONFIG_ANDROID_AB) += android_ab.o
 
 # Power
 obj-$(CONFIG_CMD_PMIC) += cmd_pmic.o
@@ -282,5 +290,14 @@ obj-y += command.o
 obj-y += s_record.o
 obj-y += xyzModem.o
 obj-y += cmd_disk.o
+obj-y += nvmerge.o
+ifdef CONFIG_DDR_BOOT
+obj-y += sprd_ddr_rw.o
+else
+obj-y += sprd_common_rw.o
+endif
+obj-$(CONFIG_UFS) += cmd_ufs.o
+obj-y += low_power_wa.o
+obj-y += notifier.o
 
 CFLAGS_env_embedded.o := -Wa,--no-warn -DENV_CRC=$(shell tools/envcrc 2>/dev/null)

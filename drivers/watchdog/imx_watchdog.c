@@ -58,6 +58,7 @@ void reset_cpu(ulong addr)
 	writew(WCR_WDE, &wdog->wcr);
 	writew(0x5555, &wdog->wsr);
 	writew(0xaaaa, &wdog->wsr);	/* load minimum 1/2 second timeout */
+	printf("spin for .5 seconds before reset\n");
 	while (1) {
 		/*
 		 * spin for .5 seconds before reset

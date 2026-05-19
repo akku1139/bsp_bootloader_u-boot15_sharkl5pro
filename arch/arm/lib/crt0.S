@@ -183,3 +183,10 @@ clbss_l:cmp	r0, r1			/* while not at end of BSS */
 #endif
 
 ENDPROC(_main)
+
+
+ENTRY(platform_debug_enable)
+	mrc p14, 0, r0, c7, c14, 6		@ read DBGAUTHSTATUS
+	bx	lr			@ back to my caller
+ENDPROC(platform_debug_enable)
+

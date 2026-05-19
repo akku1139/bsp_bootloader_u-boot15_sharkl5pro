@@ -114,7 +114,7 @@ static void delete_single_indirect_block(struct ext2_inode *inode)
 
 	/* deleting the single indirect block associated with inode */
 	if (inode->b.blocks.indir_block != 0) {
-		debug("SIPB releasing %u\n", inode->b.blocks.indir_block);
+		//debug("SIPB releasing %u\n", inode->b.blocks.indir_block);
 		blknr = inode->b.blocks.indir_block;
 		bg_idx = blknr / blk_per_grp;
 		if (fs->blksz == 1024) {
@@ -178,7 +178,7 @@ static void delete_double_indirect_block(struct ext2_inode *inode)
 			if (*di_buffer == 0)
 				break;
 
-			debug("DICB releasing %u\n", *di_buffer);
+			//debug("DICB releasing %u\n", *di_buffer);
 			bg_idx = *di_buffer / blk_per_grp;
 			if (fs->blksz == 1024) {
 				remainder = *di_buffer % blk_per_grp;
@@ -232,7 +232,7 @@ static void delete_double_indirect_block(struct ext2_inode *inode)
 				goto fail;
 			prev_bg_bmap_idx = bg_idx;
 		}
-		debug("DIPB releasing %ld\n", blknr);
+		//debug("DIPB releasing %ld\n", blknr);
 	}
 fail:
 	free(DIB_start_addr);
@@ -491,7 +491,7 @@ static int ext4fs_delete_file(int inodeno)
 			}
 			ext4fs_reset_block_bmap(blknr, fs->blk_bmaps[bg_idx],
 						bg_idx);
-			debug("ActualB releasing %ld: %d\n", blknr, bg_idx);
+			//debug("ActualB releasing %ld: %d\n", blknr, bg_idx);
 
 			bgd[bg_idx].free_blocks++;
 			fs->sb->free_blocks++;
@@ -980,6 +980,7 @@ int ext4_write_file(const char *filename, void *buf, loff_t offset,
 		    loff_t len, loff_t *actwrite)
 {
 	int ret;
+
 
 	if (offset != 0) {
 		printf("** Cannot support non-zero offset **\n");

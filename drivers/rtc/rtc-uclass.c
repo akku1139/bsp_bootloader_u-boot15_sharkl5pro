@@ -20,6 +20,16 @@ int dm_rtc_get(struct udevice *dev, struct rtc_time *time)
 	return ops->get(dev, time);
 }
 
+int dm_rtc_get_poweroff_alarm(struct udevice *dev, bool check_int, bool *poweroff)
+{
+	struct rtc_ops *ops = rtc_get_ops(dev);
+
+	assert(ops);
+	if (!ops->get)
+		return -ENOSYS;
+	return ops->poweroff_alarm(dev, check_int, poweroff);
+}
+
 int dm_rtc_set(struct udevice *dev, struct rtc_time *time)
 {
 	struct rtc_ops *ops = rtc_get_ops(dev);

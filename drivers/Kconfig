@@ -54,6 +54,12 @@ source "drivers/crypto/Kconfig"
 
 source "drivers/thermal/Kconfig"
 
+source "drivers/clk/Kconfig"
+
+source "drivers/dspboot/Kconfig"
+
+source "drivers/led/Kconfig"
+
 endmenu
 
 config PHYS_TO_BUS

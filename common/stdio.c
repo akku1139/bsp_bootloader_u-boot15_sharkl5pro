@@ -23,6 +23,7 @@
 #if defined(CONFIG_HARD_I2C) || defined(CONFIG_SYS_I2C)
 #include <i2c.h>
 #endif
+#include <chipram_env.h>
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -245,15 +246,14 @@ int stdio_init_tables(void)
 
 int stdio_add_devices(void)
 {
+	boot_mode_t boot_role = get_boot_role();
+
 #ifdef CONFIG_SYS_I2C
 	i2c_init_all();
 #else
 #if defined(CONFIG_HARD_I2C)
 	i2c_init (CONFIG_SYS_I2C_SPEED, CONFIG_SYS_I2C_SLAVE);
 #endif
-#endif
-#ifdef CONFIG_LCD
-	drv_lcd_init ();
 #endif
 #if defined(CONFIG_VIDEO) || defined(CONFIG_CFB_CONSOLE)
 	drv_video_init ();

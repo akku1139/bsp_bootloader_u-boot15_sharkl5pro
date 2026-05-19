@@ -20,6 +20,9 @@ config VENDOR_GOOGLE
 config VENDOR_INTEL
 	bool "Intel"
 
+config ARCH_SPRD
+	bool "Spreadtrum"
+
 endchoice
 
 # board-specific options below
@@ -27,6 +30,7 @@ source "board/coreboot/Kconfig"
 source "board/emulation/Kconfig"
 source "board/google/Kconfig"
 source "board/intel/Kconfig"
+source "board/spreadtrum/Kconfig"
 
 # platform-specific options below
 source "arch/x86/cpu/baytrail/Kconfig"
@@ -35,6 +39,7 @@ source "arch/x86/cpu/ivybridge/Kconfig"
 source "arch/x86/cpu/qemu/Kconfig"
 source "arch/x86/cpu/quark/Kconfig"
 source "arch/x86/cpu/queensbay/Kconfig"
+source "arch/x86/cpu/baseia/Kconfig"
 
 # architecture-specific options below
 
@@ -155,6 +160,12 @@ config ROM_SIZE
 	default 0xc00000 if UBOOT_ROMSIZE_KB_12288
 	default 0x1000000 if UBOOT_ROMSIZE_KB_16384
 
+config INTEL_MICROCODE
+	depends on OF_CONTROL
+	bool "Enable Intel CPU microcode update"
+	help
+	  Enable Intel CPU microcode update from Device Tree.
+
 config HAVE_INTEL_ME
 	bool "Platform requires Intel Management Engine"
 	help
@@ -180,6 +191,18 @@ config MARK_GRAPHICS_MEM_WRCOMB
 	  The graphics performance may increase if the graphics
 	  memory is set as write-combining cache type. This option
 	  enables marking the graphics memory as write-combining.
+
+config MOBILEVISOR
+	bool "Mobilevisor support for image verification"
+	help
+	  Select this option to add this for image verification.
+
+config X86_POST_CODE
+	bool "Post value to IO port to diagnosis of a boot problem"
+	default n
+	help
+	  Select this allows posting specific code to IO port,which might
+	  be helpful to debug boot problem.
 
 config HAVE_FSP
 	bool "Add an Firmware Support Package binary"
@@ -240,6 +263,82 @@ config SMP
 	  obtained using the 'cpu' command. If this option is disabled, then
 	  only one CPU will be enabled regardless of the number of CPUs
 	  available.
+
+config TARGET_SP9861_FPGA
+    bool "switch for fpga board"
+    default n
+    help
+      use for fpga board
+
+
+config TARGET_SP9861_FPGA_SIN
+    bool "switch for fpga ddr single channel board"
+    depends on TARGET_SP9861_FPGA
+    default n
+    help
+      use for fpga board
+
+config TARGET_SP9861_FPGA_DOU
+    bool "switch for fpga ddr double channel board"
+    depends on TARGET_SP9861_FPGA
+    default n
+    help
+      use for fpga board
+
+config SP9861_DDR4G
+    bool "with ddr4g board"
+    default n
+    help
+      use for ddr4g board
+
+config SP9861_DDR4G_SINGLE
+    bool "with ddr4g_single board"
+    depends on SP9861_DDR4G
+    default n
+    help
+      use for ddr4g_single board
+
+config SP9861_DDR4G_INTERLEAVE
+    bool "with ddr4g_interleave board"
+    depends on SP9861_DDR4G
+    default n
+    help
+      use for ddr4g_interleave board
+
+config SP9853I_DDR4G
+    bool "with isharkl2 ddr4g board"
+    default n
+    help
+      use for isharkl2 ddr4g board
+ 
+config EMMC_BOOT
+	bool "with board boot from eMMC"
+	default n
+	help
+	  Board which boot from eMMC requires this variable to read
+	  and write and erase partitions in the eMMC device.
+
+config GENERIC_MMC
+	bool "add eMMC initialization sequence"
+	default n
+	help
+	  Board which boot from eMMC requires this variable to include
+	  eMMC initialization in the init sequence.
+
+config UFS
+	bool "with UFS board"
+	default n
+	help
+	  Board with UFS(Universal Flash Storage) requires this variable to
+	  compile the UFS driver and include UFS initialization in the init
+	  sequence.
+
+config UFS_BOOT
+	bool "with board boot from UFS"
+	default n
+	help
+	  Board which boot from UFS(Universal Flash Storage) requires this
+	  variable to read and write and erase partitions in the UFS device.
 
 config AP_STACK_SIZE
 	hex
@@ -328,5 +427,27 @@ config PCIE_ECAM_BASE
 	  should be set to a region that does not conflict with memory
 	  assigned to PCI devices - i.e. the memory and prefetch regions, as
 	  passed to pci_set_region().
+
+config LOAD_ADDRESS_OVERRIDE
+	bool "Override kernel load address"
+	help
+
+config LOAD_ADDRESS
+	hex "Physical address to load the kernel"
+	default 0x01000000
+	depends on LOAD_ADDRESS_OVERRIDE
+
+config LOAD_VIRT_ADDR
+	hex "32-bit virtual address to map the kernel load address"
+	default 0x80000000
+	help
+	  Linear address in 32-bit address space to map the kernel.
+
+config IMAGE_VIRT_ADDR
+	hex "32-bit virtual address to map the kernel image before moving"
+	default 0xa0000000
+	help
+	  Linear address in 32-bit address space to map bzImage preloaded
+	  above 4 GB.
 
 endmenu

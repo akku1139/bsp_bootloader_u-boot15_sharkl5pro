@@ -72,6 +72,14 @@ DECLARE_GLOBAL_DATA_PTR = (gd_t *) (CONFIG_SYS_INIT_GD_ADDR);
 DECLARE_GLOBAL_DATA_PTR;
 #endif
 
+#ifdef CONFIG_SPRD_LOG
+#ifndef CONFIG_DTS_MEM_LAYOUT
+LOG_BUFFER *p_log_buffer = (LOG_BUFFER *)LOG_BUFFER_ADDR;
+#else
+LOG_BUFFER *p_log_buffer = NULL;
+uint32_t log_buffer_enabled_flag = 0;
+#endif
+#endif
 /*
  * TODO(sjg@chromium.org): IMO this code should be
  * refactored to a single function, something like:
@@ -141,6 +149,41 @@ static int init_baud_rate(void)
 	gd->baudrate = getenv_ulong("baudrate", 10, CONFIG_BAUDRATE);
 	return 0;
 }
+
+#ifdef CONFIG_SPRD_LOG
+static int init_log_buffer(void)
+{
+#ifdef CONFIG_DTS_MEM_LAYOUT
+	unsigned long buf_base, buf_size;
+	get_buffer_base_size_from_dt("heap@8", &buf_base, &buf_size);
+
+	p_log_buffer = (LOG_BUFFER *)buf_base;
+	p_log_buffer->addr = (unsigned char *)ALIGN(buf_base + sizeof(LOG_BUFFER), 8);
+
+	//debug("dts log buffer size %lx\n", buf_size);
+	if (buf_size < LOG_BUFFER_SIZE + sizeof(LOG_BUFFER)) {
+		errorf("log buf size in uboot dts is too small\n");
+		return -1;
+	}
+#else
+	p_log_buffer->addr = LOG_BUFFER_START_ADDR;
+#endif
+
+	p_log_buffer->size = LOG_BUFFER_SIZE;
+	p_log_buffer->pointer = p_log_buffer->addr;
+	p_log_buffer->used = 0;
+	p_log_buffer->spare = p_log_buffer->size - p_log_buffer->used;
+
+	memset((void *)p_log_buffer->addr, 0, p_log_buffer->size);
+
+#ifdef CONFIG_DTS_MEM_LAYOUT
+	log_buffer_enabled_flag = 1;
+#endif
+
+	//debug("log base %lx, log buffer addr %x, log buffer size %x\n", p_log_buffer, p_log_buffer->addr, p_log_buffer->size);
+	return (0);
+}
+#endif
 
 static int display_text_info(void)
 {
@@ -334,6 +377,7 @@ static int setup_dest_addr(void)
 	gd->ram_size -= CONFIG_SYS_MEM_TOP_HIDE;
 #endif
 #ifdef CONFIG_SYS_SDRAM_BASE
+	gd->ram_base = CONFIG_SYS_SDRAM_BASE;
 	gd->ram_top = CONFIG_SYS_SDRAM_BASE;
 #endif
 	gd->ram_top += get_effective_memsize();
@@ -468,6 +512,9 @@ static int reserve_uboot(void)
 static int reserve_malloc(void)
 {
 	gd->start_addr_sp = gd->start_addr_sp - TOTAL_MALLOC_LEN;
+#ifdef CONFIG_NO_RELOCATION
+	gd->no_relloc_malloc_addr = gd->start_addr_sp;
+#endif
 	debug("Reserving %dk for malloc() at: %08lx\n",
 			TOTAL_MALLOC_LEN >> 10, gd->start_addr_sp);
 	return 0;
@@ -664,6 +711,9 @@ static int reloc_fdt(void)
 
 static int setup_reloc(void)
 {
+#ifdef CONFIG_NO_RELOCATION
+    gd->relocaddr = CONFIG_SYS_TEXT_BASE;
+#endif
 #ifdef CONFIG_SYS_TEXT_BASE
 	gd->reloc_off = gd->relocaddr - CONFIG_SYS_TEXT_BASE;
 #ifdef CONFIG_M68K
@@ -723,7 +773,7 @@ static int mark_bootstage(void)
 
 static int initf_dm(void)
 {
-#if defined(CONFIG_DM) && defined(CONFIG_SYS_MALLOC_F_LEN)
+#if defined(CONFIG_DM) && defined(CONFIG_SYS_MALLOC_F_LEN) && !defined(CONFIG_NO_RELOCATION)
 	int ret;
 
 	ret = dm_init_and_scan(true);
@@ -806,6 +856,9 @@ static init_fnc_t init_sequence_f[] = {
 	init_baud_rate,		/* initialze baudrate settings */
 	serial_init,		/* serial communications setup */
 	console_init_f,		/* stage 1 init of console */
+#ifdef CONFIG_SPRD_LOG
+	init_log_buffer,	/* initialze sprd log buffer  */
+#endif
 #ifdef CONFIG_SANDBOX
 	sandbox_early_getopt_check,
 #endif
@@ -928,9 +981,13 @@ static init_fnc_t init_sequence_f[] = {
 	reloc_fdt,
 	setup_reloc,
 #if defined(CONFIG_X86) || defined(CONFIG_ARC)
+#ifndef CONFIG_NO_RELOCATION
 	copy_uboot_to_ram,
+#endif
 	clear_bss,
+#ifndef CONFIG_NO_RELOCATION
 	do_elf_reloc_fixups,
+#endif
 #endif
 #if !defined(CONFIG_ARM) && !defined(CONFIG_SANDBOX)
 	jump_to_copy,

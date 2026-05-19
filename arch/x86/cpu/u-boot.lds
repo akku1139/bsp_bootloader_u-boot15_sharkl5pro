@@ -19,12 +19,11 @@ SECTIONS
 	. = ALIGN(4);
 
 	. = ALIGN(4);
-	.u_boot_list : {
-		KEEP(*(SORT(.u_boot_list*)));
-	}
+
+	.rodata : { *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.rodata*))) }
 
 	. = ALIGN(4);
-	.rodata : { *(SORT_BY_ALIGNMENT(SORT_BY_NAME(.rodata*))) }
+	.rodata : { *(.rodata) KEEP(*(SORT_BY_NAME(.rodata.regu*)))  }
 
 	. = ALIGN(4);
 	.data : { *(.data*) }
@@ -43,15 +42,14 @@ SECTIONS
 	.dynsym : { *(.dynsym*) }
 
 	. = ALIGN(4);
-	__rel_dyn_start = .;
-	.rel.dyn : {
-		*(.rel*)
+	.u_boot_list : {
+		KEEP(*(SORT(.u_boot_list*)));
 	}
-	__rel_dyn_end = .;
+
 	. = ALIGN(4);
 	_end = .;
-
-	.bss __rel_dyn_start (OVERLAY) : {
+	. = . + 53k;
+	.bss  : {
 		__bss_start = .;
 		*(.bss)
 		*(COM*)
@@ -82,3 +80,6 @@ SECTIONS
 #endif
 
 }
+#ifdef CONFIG_BASEIA_S3
+ASSERT(_resume_end - _resume_start < CONFIG_VID_OFFSET, "Resume SRAM code overflow!!");
+#endif

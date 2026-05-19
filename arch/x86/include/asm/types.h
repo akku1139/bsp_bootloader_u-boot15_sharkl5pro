@@ -2,7 +2,7 @@
 #define __ASM_I386_TYPES_H
 
 typedef unsigned short umode_t;
-
+typedef unsigned long resource_size_t;
 /*
  * __xx is ok: it doesn't pollute the POSIX namespace. Use these in the
  * header files exported to user space
@@ -50,8 +50,8 @@ typedef __UINT64_TYPE__ u64;
 
 typedef u32 dma_addr_t;
 
-typedef unsigned long long phys_addr_t;
-typedef unsigned long long phys_size_t;
+typedef unsigned long  phys_addr_t;
+typedef unsigned long  phys_size_t;
 
 #endif /* __KERNEL__ */
 
